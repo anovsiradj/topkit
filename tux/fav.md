@@ -11,10 +11,11 @@ sudo dpkg -i pfile.deb
 deno upgrade
 
 pnpm self-update
-pnpm add -g pname
 pnpm update -g
 pnpm update -g --latest
 pnpm approve-builds -g
+
+pnpm add -g pname
 
 fuser -k PORT/tcp
 

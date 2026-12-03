@@ -1,4 +1,4 @@
 
 ```
-sudo dmesg | grep -i amdgpu > ./logs/001.log
+sudo dmesg | grep -i amdgpu > ./logs/dmesg-amdgpu.log
 ```

@@ -40,8 +40,8 @@ SCALE_WIDTH = 220
 LABEL_WIDTH = 44
 BOX_SPACING = 8
 BOX_BORDER_WIDTH = 8
-SLIDER_BOTTOM_PCT = 0.02   # 2% of screen height
-SLIDER_SIDE_PCT = 0.02     # 2% of screen width
+SLIDER_BOTTOM_PCT = 0.12   # 2% of screen height
+SLIDER_SIDE_PCT = 0.00     # 2% of screen width
 # --------------------------------------------------------------------------
 
 
