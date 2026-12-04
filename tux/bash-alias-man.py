@@ -6,333 +6,165 @@ Features:
 - Set/unset aliases (upsert + remove)
 - List aliases with optional grep filter
 - Sync from bash_aliases.txt (ensures minimum aliases exist)
-- Auto-backup on every change
+- Auto-backup on every change, atomic writes
 """
 
-import sys
+import argparse
 import re
 import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, List, Tuple
+from typing import NamedTuple
+
+# Pre-compiled patterns
+ALIAS_RE = re.compile(r"alias\s+([\w.-]+)=['\"](.*)['\"]")
+NAME_RE = re.compile(r'^[a-zA-Z_][a-zA-Z0-9_.-]*$')
+
+# ANSI colors
+C = type('C', (), {
+    'R': '\033[91m', 'G': '\033[92m', 'Y': '\033[93m',
+    'B': '\033[94m', 'C': '\033[96m', 'W': '\033[97m',
+    'D': '\033[1m', 'X': '\033[0m'
+})()
 
 
-# Color codes for output
-class Colors:
-    RED = '\033[91m'
-    GREEN = '\033[92m'
-    YELLOW = '\033[93m'
-    BLUE = '\033[94m'
-    MAGENTA = '\033[95m'
-    CYAN = '\033[96m'
-    WHITE = '\033[97m'
-    BOLD = '\033[1m'
-    RESET = '\033[0m'
-
-    @staticmethod
-    def colorize(text: str, color: str) -> str:
-        return f"{color}{text}{Colors.RESET}"
+def c(text: str, color: str) -> str:
+    return f"{color}{text}{C.X}"
 
 
-def print_banner():
-    print("=" * 70)
-    print(Colors.colorize(" 🐚  BASH ALIAS MANAGER", Colors.BOLD + Colors.CYAN))
-    print("=" * 70)
-
-
-def print_usage():
-    print_banner()
-    print("\nAVAILABLE COMMANDS:")
-    print(f"  {Colors.colorize('set', Colors.GREEN)}     Set an alias (add or update)")
-    print(f"  {Colors.colorize('unset', Colors.RED)}    Remove an alias")
-    print(f"  {Colors.colorize('list', Colors.GREEN)}    List all aliases")
-    print(f"  {Colors.colorize('sync', Colors.CYAN)}     Sync from bash_aliases.txt (add missing)")
-    print(f"  {Colors.colorize('source', Colors.BLUE)}   Print reload command")
-
-    print("\nUSAGE EXAMPLES:")
-    print(f"  {Colors.colorize('# Set alias', Colors.WHITE)}")
-    print(f"  python bash-alias-man.py set ll 'ls -la'")
-    print(f"  python bash-alias-man.py set gs 'git status'")
-    print(f"")
-    print(f"  {Colors.colorize('# List aliases', Colors.WHITE)}")
-    print(f"  python bash-alias-man.py list")
-    print(f"  python bash-alias-man.py list --grep git")
-    print(f"")
-    print(f"  {Colors.colorize('# Sync from bash_aliases.txt', Colors.WHITE)}")
-    print(f"  python bash-alias-man.py sync")
-    print(f"")
-    print(f"  {Colors.colorize('# Reload aliases', Colors.WHITE)}")
-    print(f"  python bash-alias-man.py source")
-    print("=" * 70)
+class Alias(NamedTuple):
+    name: str
+    value: str
 
 
 class ShellConfig:
-    """Manages shell configuration file operations for ~/.bash_aliases only."""
-
     CONFIG_FILE = '.bash_aliases'
 
     def __init__(self):
-        self.config_path = Path.home() / self.CONFIG_FILE
+        self.path = Path.home() / self.CONFIG_FILE
         self.backup_dir = Path.home() / '.bash-alias-man' / 'backups'
         self.backup_dir.mkdir(parents=True, exist_ok=True)
+        self.path.touch(mode=0o644, exist_ok=True)
 
-        # Create file if it doesn't exist
-        if not self.config_path.exists():
-            self.config_path.touch(mode=0o644)
+    def read(self) -> list[Alias]:
+        return [Alias(*m.groups()) for line in self.path.read_text().splitlines()
+                if (m := ALIAS_RE.match(line.strip()))]
 
-    def read_content(self) -> str:
-        """Read the config file content."""
-        return self.config_path.read_text()
+    def write(self, aliases: list[Alias]) -> None:
+        content = '\n'.join(f"alias {a.name}='{a.value.replace("'", "'\\''")}'"
+                           for a in sorted(aliases))
+        # Atomic write via tempfile
+        with tempfile.NamedTemporaryFile('w', dir=self.path.parent, delete=False) as f:
+            f.write(content + '\n')
+            tmp = Path(f.name)
+        tmp.replace(self.path)
 
-    def write_content(self, content: str):
-        """Write content to config file."""
-        self.config_path.write_text(content)
-
-    def create_backup(self) -> Path:
-        """Create a timestamped backup of the config file."""
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        backup_name = f"{self.config_path.name}.{timestamp}.bak"
-        backup_path = self.backup_dir / backup_name
-        shutil.copy2(self.config_path, backup_path)
-        return backup_path
-
-    def parse_aliases(self, content: str) -> List[Tuple[str, str]]:
-        """Parse all aliases from file content. Returns list of (name, value)."""
-        aliases = []
-        lines = content.split('\n')
-
-        for line in lines:
-            line = line.strip()
-            if line.startswith('alias '):
-                # Allow dots, dashes in alias name
-                match = re.match(r"alias\s+([\w.-]+)=['\"](.*)['\"]", line)
-                if match:
-                    aliases.append((match.group(1), match.group(2)))
-
-        return aliases
-
-    def build_aliases_section(self, aliases: List[Tuple[str, str]]) -> str:
-        """Build aliases section from list."""
-        lines = []
-        for name, value in sorted(aliases):
-            # Escape single quotes in value
-            escaped_value = value.replace("'", "'\\''")
-            lines.append(f"alias {name}='{escaped_value}'")
-        return '\n'.join(lines)
-
-
+    def backup(self) -> Path:
+        ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+        bak = self.backup_dir / f"{self.path.name}.{ts}.bak"
+        shutil.copy2(self.path, bak)
+        return bak
 
 
 class AliasManager:
-    """Main alias management logic."""
-
     def __init__(self):
-        self.shell_config = ShellConfig()
-        # Find bash_aliases.txt relative to script location
-        script_dir = Path(__file__).parent
-        self.aliases_file = script_dir / 'bash_aliases.txt'
+        self.cfg = ShellConfig()
+        self.src = Path(__file__).parent / 'bash_aliases.txt'
 
-    def _parse_aliases_file(self) -> List[Tuple[str, str]]:
-        """Parse aliases from bash_aliases.txt file."""
-        if not self.aliases_file.exists():
+    def _parse_src(self) -> list[Alias]:
+        if not self.src.exists():
             return []
+        return [Alias(*m.groups()) for line in self.src.read_text().splitlines()
+                if line.strip() and not line.startswith('#')
+                and (m := ALIAS_RE.match(line.strip()))]
 
-        aliases = []
-        content = self.aliases_file.read_text()
-        for line in content.split('\n'):
-            line = line.strip()
-            if not line or line.startswith('#'):
-                continue
-            # Match: alias name='value' or alias name="value" (allow dots, dashes in alias name)
-            match = re.match(r"alias\s+([\w.-]+)=['\"](.*)['\"]", line)
-            if match:
-                aliases.append((match.group(1), match.group(2)))
-        return aliases
-
-    def sync(self) -> bool:
-        """Sync aliases from bash_aliases.txt - add missing ones."""
-        file_aliases = self._parse_aliases_file()
-
-        if not file_aliases:
-            print(Colors.colorize(f"❌ No aliases found in {self.aliases_file}", Colors.RED))
-            return False
-
-        content = self.shell_config.read_content()
-        current_aliases = self.shell_config.parse_aliases(content)
-
-        current_names = {name for name, _ in current_aliases}
-        new_aliases = [(name, value) for name, value in file_aliases if name not in current_names]
-
-        if not new_aliases:
-            print(Colors.colorize("✅ All aliases from bash_aliases.txt are already synced.", Colors.GREEN))
-            return True
-
-        # Create backup
-        backup_path = self.shell_config.create_backup()
-        print(Colors.colorize(f"📦 Backup created: {backup_path.name}", Colors.BLUE))
-
-        # Add new aliases
-        all_aliases = current_aliases + new_aliases
-        new_content = self.shell_config.build_aliases_section(all_aliases)
-        self.shell_config.write_content(new_content)
-
-        print(Colors.colorize(f"✅ Synced {len(new_aliases)} new alias(es):", Colors.GREEN))
-        for name, value in new_aliases:
-            print(f"  {Colors.colorize(name, Colors.BOLD + Colors.GREEN)} = '{Colors.colorize(value, Colors.WHITE)}'")
-
-        print(Colors.colorize(f"🔄 Run this to activate: {Colors.BOLD}source {self.shell_config.config_path}{Colors.RESET}", Colors.CYAN))
-        return True
+    def _read_aliases(self) -> list[Alias]:
+        return self.cfg.read()
 
     def set(self, name: str, value: str) -> bool:
-        """Set an alias (add or update)."""
-        if not re.match(r'^[a-zA-Z_][a-zA-Z0-9_.-]*$', name):
-            print(Colors.colorize(f"❌ Invalid alias name: '{name}'. Use letters, numbers, underscore, dot, dash.", Colors.RED))
+        if not NAME_RE.match(name):
+            print(c(f"❌ Invalid name: {name}", C.R))
             return False
-
-        content = self.shell_config.read_content()
-        aliases = self.shell_config.parse_aliases(content)
-
-        # Check if alias already exists
-        alias_index = -1
-        for i, (existing_name, _) in enumerate(aliases):
-            if existing_name == name:
-                alias_index = i
-                break
-
-        # Create backup before modification
-        backup_path = self.shell_config.create_backup()
-        print(Colors.colorize(f"📦 Backup created: {backup_path.name}", Colors.BLUE))
-
-        if alias_index >= 0:
-            # Update existing
-            old_value = aliases[alias_index][1]
-            aliases[alias_index] = (name, value)
-            action = "Updated"
-            detail = f" (was: '{old_value}')"
-        else:
-            # Add new
-            aliases.append((name, value))
-            action = "Added"
-            detail = ""
-
-        new_content = self.shell_config.build_aliases_section(aliases)
-        self.shell_config.write_content(new_content)
-
-        print(Colors.colorize(f"✅ {action} alias: {Colors.BOLD}{name}{Colors.RESET}{Colors.GREEN}='{value}'{detail}", Colors.GREEN))
-        print(Colors.colorize(f"🔄 Run this to activate: {Colors.BOLD}source {self.shell_config.config_path}{Colors.RESET}", Colors.CYAN))
+        self.cfg.backup()
+        aliases = [a for a in self._read_aliases() if a.name != name] + [Alias(name, value)]
+        self.cfg.write(aliases)
+        print(c(f"✅ Set {name}='{value}'", C.G))
         return True
-
-    def list(self, grep_pattern: Optional[str] = None) -> List[Tuple[str, str]]:
-        """List all aliases."""
-        content = self.shell_config.read_content()
-        aliases = self.shell_config.parse_aliases(content)
-
-        if grep_pattern:
-            pattern = re.compile(grep_pattern, re.IGNORECASE)
-            aliases = [(n, v) for n, v in aliases if pattern.search(n) or pattern.search(v)]
-
-        if not aliases:
-            print(Colors.colorize("📭 No aliases found.", Colors.YELLOW))
-            return []
-
-        print_banner()
-        print(f"{Colors.colorize('Config:', Colors.BLUE)} {self.shell_config.config_path}")
-        print(f"{Colors.colorize('Aliases:', Colors.BLUE)} {len(aliases)}")
-        print("-" * 70)
-
-        for name, value in aliases:
-            print(f"  {Colors.colorize(name, Colors.BOLD + Colors.GREEN)} = '{Colors.colorize(value, Colors.WHITE)}'")
-
-        print("-" * 70)
-        return aliases
 
     def unset(self, name: str) -> bool:
-        """Remove an alias by name."""
-        content = self.shell_config.read_content()
-        aliases = self.shell_config.parse_aliases(content)
-
-        # Find and remove
-        new_aliases = [(n, v) for n, v in aliases if n != name]
-
-        if len(new_aliases) == len(aliases):
-            print(Colors.colorize(f"❌ Alias '{name}' not found.", Colors.RED))
+        self.cfg.backup()
+        current = self._read_aliases()
+        aliases = [a for a in current if a.name != name]
+        if len(aliases) == len(current):
+            print(c(f"❌ Not found: {name}", C.R))
             return False
-
-        # Create backup
-        backup_path = self.shell_config.create_backup()
-        print(Colors.colorize(f"📦 Backup created: {backup_path.name}", Colors.BLUE))
-
-        # Write updated config
-        new_content = self.shell_config.build_aliases_section(new_aliases)
-        self.shell_config.write_content(new_content)
-
-        print(Colors.colorize(f"🗑️  Removed alias: {Colors.BOLD}{name}{Colors.RESET}", Colors.GREEN))
-        print(Colors.colorize(f"🔄 Run this to activate: {Colors.BOLD}source {self.shell_config.config_path}{Colors.RESET}", Colors.CYAN))
+        self.cfg.write(aliases)
+        print(c(f"🗑️ Removed {name}", C.G))
         return True
 
-    def source(self) -> bool:
-        """Print the source command for the user to run."""
-        config_path = self.shell_config.config_path
-        print(Colors.colorize(f"🔄 To reload aliases, run:", Colors.BLUE))
-        print(Colors.colorize(f"   {Colors.BOLD}source {config_path}{Colors.RESET}", Colors.GREEN))
-        print()
-        print(Colors.colorize("💡 Or add this to your shell config for auto-reload:", Colors.YELLOW))
-        print(Colors.colorize(f"   {Colors.BOLD}alias reload='source {config_path}'{Colors.RESET}", Colors.CYAN))
+    def list(self, grep: str = None) -> None:
+        aliases = self._read_aliases()
+        if grep:
+            pat = re.compile(grep, re.I)
+            aliases = [a for a in aliases if pat.search(a.name) or pat.search(a.value)]
+        if not aliases:
+            print(c("📭 No aliases found.", C.Y))
+            return
+        print(c(f"Config: {self.cfg.path}", C.B))
+        print(c(f"Aliases: {len(aliases)}", C.B))
+        print(c("-" * 50, C.C))
+        for a in aliases:
+            print(f"  {c(a.name, C.D + C.G)} = '{c(a.value, C.W)}'")
+        print(c("-" * 50, C.C))
+
+    def sync(self) -> bool:
+        self.cfg.backup()
+        current = {a.name: a for a in self._read_aliases()}
+        added = []
+        for a in self._parse_src():
+            if a.name not in current:
+                current[a.name] = a
+                added.append(a)
+        self.cfg.write(list(current.values()))
+        if added:
+            for a in added:
+                print(c(f"  + {a.name} = '{a.value}'", C.G))
+            print(c(f"✅ Synced {len(added)} new alias(es)", C.G))
+        else:
+            print(c("✅ Already synced", C.G))
         return True
+
+    def source(self) -> None:
+        print(c(f"Run: source {self.cfg.path}", C.B))
 
 
 def main():
-    if len(sys.argv) < 2:
-        print_usage()
-        sys.exit(1)
+    p = argparse.ArgumentParser(prog='bash-alias-man', description='Manage ~/.bash_aliases')
+    sub = p.add_subparsers(dest='cmd', required=True)
 
-    manager = AliasManager()
-    command = sys.argv[1].lower()
+    sub.add_parser('source', help='Print reload command')
+    sub.add_parser('sync', help='Sync from bash_aliases.txt (add missing)')
 
-    try:
-        if command == 'set':
-            if len(sys.argv) < 4:
-                print(Colors.colorize("❌ Usage: python bash-alias-man.py set <name> <value>", Colors.RED))
-                sys.exit(1)
-            name = sys.argv[2]
-            value = ' '.join(sys.argv[3:])
-            success = manager.set(name, value)
-            sys.exit(0 if success else 1)
+    s = sub.add_parser('set', help='Set alias (add or update)')
+    s.add_argument('name')
+    s.add_argument('value')
 
-        elif command == 'unset':
-            if len(sys.argv) < 3:
-                print(Colors.colorize("❌ Usage: python bash-alias-man.py unset <name>", Colors.RED))
-                sys.exit(1)
-            name = sys.argv[2]
-            success = manager.unset(name)
-            sys.exit(0 if success else 1)
+    u = sub.add_parser('unset', help='Remove alias')
+    u.add_argument('name')
 
-        elif command == 'list':
-            grep_pattern = None
-            if '--grep' in sys.argv:
-                idx = sys.argv.index('--grep')
-                if idx + 1 < len(sys.argv):
-                    grep_pattern = sys.argv[idx + 1]
-            manager.list(grep_pattern)
+    l = sub.add_parser('list', help='List aliases')
+    l.add_argument('--grep', help='Filter pattern')
 
-        elif command == 'source':
-            manager.source()
+    args = p.parse_args()
+    m = AliasManager()
 
-        elif command == 'sync':
-            success = manager.sync()
-            sys.exit(0 if success else 1)
-
-        else:
-            print(Colors.colorize(f"❌ Unknown command: {command}", Colors.RED))
-            print_usage()
-            sys.exit(1)
-
-    except KeyboardInterrupt:
-        print(Colors.colorize("\n⚠️  Interrupted by user.", Colors.YELLOW))
-        sys.exit(130)
-    except Exception as e:
-        print(Colors.colorize(f"❌ Error: {e}", Colors.RED))
-        sys.exit(1)
+    match args.cmd:
+        case 'set': m.set(args.name, args.value)
+        case 'unset': m.unset(args.name)
+        case 'list': m.list(args.grep)
+        case 'sync': m.sync()
+        case 'source': m.source()
 
 
 if __name__ == '__main__':
