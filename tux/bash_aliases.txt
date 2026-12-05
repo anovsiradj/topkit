@@ -1,3 +1,4 @@
 alias l='ls -lAh'
 alias q='exit'
 alias py='python3'
+alias oc='opencode'
