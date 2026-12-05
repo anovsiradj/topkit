@@ -554,7 +554,7 @@ class CategoryDialog(BaseDialog):
         ttk.Label(self.main, text="Category Keys & Values", style="Title.TLabel").pack(anchor=tk.W, pady=(0, Spacing.md))
         
         # List of keys with values
-        canvas = tk.Canvas(self.main, highlightthickness=0)
+        canvas = tk.Canvas(self.main, highlightthickness=0, bg=get_colors()["bg_primary"])
         scrollbar = ttk.Scrollbar(self.main, orient=tk.VERTICAL, command=canvas.yview)
         inner = ttk.Frame(canvas)
         

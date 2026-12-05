@@ -131,25 +131,25 @@ class TestContrastingText(unittest.TestCase):
 
 
 class TestThemeColors(unittest.TestCase):
-    """Test theme color palettes."""
+    """Test theme color palettes (delegate to theme.Colors = Bootstrap 6)."""
 
     def test_light_theme_structure(self):
         self.assertIn("bg_primary", LIGHT_COLORS)
         self.assertIn("accent", LIGHT_COLORS)
         self.assertIn("text_primary", LIGHT_COLORS)
-        self.assertEqual(LIGHT_COLORS["bg_primary"], "#FFFFFF")
+        self.assertEqual(LIGHT_COLORS["bg_primary"], "#ffffff")
 
     def test_dark_theme_structure(self):
         self.assertIn("bg_primary", DARK_COLORS)
         self.assertIn("accent", DARK_COLORS)
         self.assertIn("text_primary", DARK_COLORS)
-        self.assertEqual(DARK_COLORS["bg_primary"], "#1E1E1E")
+        self.assertEqual(DARK_COLORS["bg_primary"], "#080a0c")
 
     def test_get_theme_colors(self):
         light = get_theme_colors("light")
         dark = get_theme_colors("dark")
-        self.assertEqual(light["bg_primary"], "#FFFFFF")
-        self.assertEqual(dark["bg_primary"], "#1E1E1E")
+        self.assertEqual(light["bg_primary"], "#ffffff")
+        self.assertEqual(dark["bg_primary"], "#080a0c")
 
 
 class TestHashToHue(unittest.TestCase):

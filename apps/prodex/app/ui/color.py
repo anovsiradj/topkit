@@ -108,69 +108,21 @@ def category_colors(key: str) -> Tuple[str, str]:
 
 
 # ==================== Theme-Aware Colors ====================
-
-# Light theme semantic colors
-LIGHT_COLORS = {
-    "bg_primary": "#FFFFFF",
-    "bg_secondary": "#F3F3F3",
-    "bg_tertiary": "#E8E8E8",
-    "bg_hover": "#E0E0E0",
-    "bg_active": "#D4D4D4",
-    "bg_selected": "#0078D7",
-    "bg_input": "#FFFFFF",
-    "border": "#D1D1D1",
-    "border_focus": "#0078D7",
-    "text_primary": "#1A1A1A",
-    "text_secondary": "#404040",
-    "text_muted": "#808080",
-    "text_inverse": "#FFFFFF",
-    "accent": "#0078D7",
-    "accent_hover": "#005A9E",
-    "success": "#107C10",
-    "warning": "#B8860B",
-    "error": "#D13438",
-    "info": "#0078D7",
-}
-
-# Dark theme semantic colors
-DARK_COLORS = {
-    "bg_primary": "#1E1E1E",
-    "bg_secondary": "#252526",
-    "bg_tertiary": "#2D2D2D",
-    "bg_hover": "#333333",
-    "bg_active": "#3E3E42",
-    "bg_selected": "#094771",
-    "bg_input": "#3C3C3C",
-    "border": "#3E3E42",
-    "border_focus": "#007ACC",
-    "text_primary": "#FFFFFF",
-    "text_secondary": "#CCCCCC",
-    "text_muted": "#888888",
-    "text_inverse": "#1E1E1E",
-    "accent": "#007ACC",
-    "accent_hover": "#005F9E",
-    "success": "#4EC9B0",
-    "warning": "#DCDCAA",
-    "error": "#F44747",
-    "info": "#9CDCFE",
-}
-
+# Single source of truth lives in app.ui.theme.Colors (Bootstrap 6 tokens).
+# These re-export it so callers of color.py get the same palette.
 
 def get_theme_colors(theme: str = "system") -> dict:
-    """Get color palette for theme."""
-    import sys
-    if theme == "system":
-        try:
-            import subprocess
-            result = subprocess.run(
-                ["defaults", "read", "-g", "AppleInterfaceStyle"],
-                capture_output=True, text=True, timeout=1
-            )
-            theme = "dark" if "Dark" in result.stdout else "light"
-        except Exception:
-            theme = "light"
-    
-    return DARK_COLORS if theme == "dark" else LIGHT_COLORS
+    """Get color palette for theme (delegates to theme.Colors)."""
+    from app.ui.theme import Colors
+    return Colors.get(theme)
+
+
+# Backwards-compatible aliases (evaluated lazily to avoid import cycle at load)
+def __getattr__(name: str):
+    if name in ("LIGHT_COLORS", "DARK_COLORS"):
+        from app.ui.theme import Colors
+        return Colors.get("dark" if name == "DARK_COLORS" else "light")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # ==================== Export All ====================

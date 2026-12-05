@@ -37,9 +37,14 @@ Prodex (Proyek Index) - Desktop application for project management with dynamic 
 ### Visual Language
 - **Spacing**: 4px base unit, logical grouping with proximity
 - **Typography**: System fonts (San Francisco / Segoe UI), clear hierarchy
-- **Color**: Semantic colors, support light/dark mode, consistent hashing per category key
+- **Color**: Follows **Bootstrap 6 color modes** token structure — `bg-body→1..4`
+  elevation ramp, `fg-body→1..4` foreground ramp, semantic primary/success/danger/
+  warning/info. Hex values converted from Bootstrap's OKLCH tokens.
+  See: https://getbootstrap.com/docs/6.0/customize/color-modes/
+- **Components**: Cards follow Bootstrap's card component
+  (https://getbootstrap.com/docs/6.0/components/card/); list view = card rows, grid view = responsive card grid
+- **Category colors**: consistent hashing per category key (MD5 → hue)
 - **Elevation**: Layered surfaces, subtle shadows
-- **Materials**: Solid base, subtle transparency for overlays
 - **Motion**: Reactive, direct, context-appropriate
 - **Geometry**: Rounded corners (6-8px), consistent sizing
 

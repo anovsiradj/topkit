@@ -98,17 +98,19 @@ class TestColors(unittest.TestCase):
     def test_colors_class(self):
         light = Colors.get("light")
         dark = Colors.get("dark")
-        
+
         # Both should have same keys
         self.assertEqual(set(light.keys()), set(dark.keys()))
-        
-        # Light theme
-        self.assertEqual(light["bg_primary"], "#FFFFFF")
-        self.assertEqual(light["text_primary"], "#1A1A1A")
-        
-        # Dark theme
-        self.assertEqual(dark["bg_primary"], "#1E1E1E")
-        self.assertEqual(dark["text_primary"], "#FFFFFF")
+
+        # Light theme (Bootstrap 6 tokens)
+        self.assertEqual(light["bg_primary"], "#ffffff")
+        self.assertEqual(light["text_primary"], "#171a1d")
+        self.assertEqual(light["accent"], "#006ac9")
+
+        # Dark theme (Bootstrap 6 tokens)
+        self.assertEqual(dark["bg_primary"], "#080a0c")
+        self.assertEqual(dark["text_primary"], "#f1f2f3")
+        self.assertEqual(dark["accent"], "#00a3ff")
 
 
 class TestThemeSetup(unittest.TestCase):

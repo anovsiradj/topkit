@@ -1,4 +1,11 @@
-"""Prodex UI Theme - Apple HIG + Fluent 2 design system for ttk."""
+"""Prodex UI Theme - Design system for ttk.
+
+Color modes follow Bootstrap 6's token structure (bg-body→1..4 elevation ramp,
+fg-body→1..4 foreground ramp, semantic primary/success/danger/warning/info),
+with hex values converted from Bootstrap's OKLCH tokens.
+Layout/spacing follow Apple HIG + Fluent 2 principles.
+See: https://getbootstrap.com/docs/6.0/customize/color-modes/
+"""
 
 from __future__ import annotations
 import tkinter as tk
@@ -8,11 +15,88 @@ from typing import Literal
 from config import CONFIG
 
 
+# ==================== Current Theme State ====================
+# CONFIG is frozen, so the active theme lives here (updated by setup/apply_theme).
+# get_colors() reads THIS, not CONFIG.theme, so theme switches propagate everywhere.
+
+_current_theme: Literal["light", "dark", "system"] = "system"
+
+
+def get_current_theme() -> Literal["light", "dark", "system"]:
+    """Get the currently active theme."""
+    return _current_theme
+
+
 # ==================== Colors ====================
 
 class Colors:
-    """Semantic color palette - supports light/dark mode."""
-    
+    """Semantic color palette based on Bootstrap 6 color modes.
+
+    Derived from Bootstrap 6 OKLCH tokens (gray-025..975, blue/green/red/
+    yellow/cyan scales) converted to sRGB hex. See:
+    https://getbootstrap.com/docs/6.0/customize/color-modes/
+    """
+
+    # Semantic color tokens, mapped from Bootstrap's --bg-*/--fg-*/--border-*
+    # tokens so the elevation scale mirrors Bootstrap's body→1→2→3→4 ramp.
+    _LIGHT = {
+        # Backgrounds (bg-body → bg-1..4)
+        "bg_primary": "#ffffff",
+        "bg_secondary": "#f6f7f8",
+        "bg_tertiary": "#f1f2f3",
+        "bg_hover": "#e2e5e7",
+        "bg_active": "#c6cbcf",
+        "bg_selected": "#c9eaff",
+        "bg_input": "#ffffff",
+        # Borders
+        "border": "#c6cbcf",
+        "border_focus": "#006ac9",
+        # Foregrounds (fg-body, fg-2, fg-3)
+        "text_primary": "#171a1d",
+        "text_secondary": "#444b51",
+        "text_muted": "#77828c",
+        "text_inverse": "#ffffff",
+        # Accent (primary)
+        "accent": "#006ac9",
+        "accent_hover": "#004e97",
+        # Semantic (success/danger/warning/info fg)
+        "success": "#008c45",
+        "warning": "#a87700",
+        "error": "#b61e35",
+        "info": "#008ec4",
+        # Default tag color (gray-500)
+        "tag_default": "#77828c",
+    }
+
+    _DARK = {
+        # Backgrounds (bg-body → bg-1..4)
+        "bg_primary": "#080a0c",
+        "bg_secondary": "#0f1214",
+        "bg_tertiary": "#171a1d",
+        "bg_hover": "#2d3136",
+        "bg_active": "#444b51",
+        "bg_selected": "#001c3d",
+        "bg_input": "#2d3136",
+        # Borders
+        "border": "#444b51",
+        "border_focus": "#00a3ff",
+        # Foregrounds (fg-body, fg-1, fg-3)
+        "text_primary": "#f1f2f3",
+        "text_secondary": "#abb2b8",
+        "text_muted": "#77828c",
+        "text_inverse": "#171a1d",
+        # Accent (primary)
+        "accent": "#00a3ff",
+        "accent_hover": "#49bcff",
+        # Semantic
+        "success": "#00c27b",
+        "warning": "#ffd600",
+        "error": "#f1626a",
+        "info": "#00c6fb",
+        # Default tag color
+        "tag_default": "#77828c",
+    }
+
     # Base semantic colors (auto-adapt to theme)
     @staticmethod
     def get(theme: Literal["light", "dark", "system"] = "system") -> dict:
@@ -28,91 +112,10 @@ class Colors:
                 theme = "dark" if "Dark" in result.stdout else "light"
             except Exception:
                 theme = "light"
-        
+
         if theme == "dark":
-            return {
-                # Backgrounds
-                "bg_primary": "#1E1E1E",
-                "bg_secondary": "#252526",
-                "bg_tertiary": "#2D2D2D",
-                "bg_hover": "#333333",
-                "bg_active": "#3E3E42",
-                "bg_selected": "#094771",
-                "bg_input": "#3C3C3C",
-                
-                # Borders
-                "border": "#3E3E42",
-                "border_focus": "#007ACC",
-                
-                # Text
-                "text_primary": "#FFFFFF",
-                "text_secondary": "#CCCCCC",
-                "text_muted": "#888888",
-                "text_inverse": "#1E1E1E",
-                
-                # Accent
-                "accent": "#007ACC",
-                "accent_hover": "#005F9E",
-                "accent_light": "#007ACC33",
-                
-                # Semantic
-                "success": "#4EC9B0",
-                "warning": "#DCDCAA",
-                "error": "#F44747",
-                "info": "#9CDCFE",
-                
-                # Tag colors (preserved)
-                "tag_default": "#8E8E93",
-                "tag_red": "#FF3B30",
-                "tag_orange": "#FF9F0A",
-                "tag_yellow": "#FFCC00",
-                "tag_green": "#34C759",
-                "tag_blue": "#007AFF",
-                "tag_purple": "#AF52DE",
-                "tag_pink": "#FF2D92",
-            }
-        else:
-            return {
-                # Backgrounds
-                "bg_primary": "#FFFFFF",
-                "bg_secondary": "#F3F3F3",
-                "bg_tertiary": "#E8E8E8",
-                "bg_hover": "#E0E0E0",
-                "bg_active": "#D4D4D4",
-                "bg_selected": "#0078D7",
-                "bg_input": "#FFFFFF",
-                
-                # Borders
-                "border": "#D1D1D1",
-                "border_focus": "#0078D7",
-                
-                # Text
-                "text_primary": "#1A1A1A",
-                "text_secondary": "#404040",
-                "text_muted": "#808080",
-                "text_inverse": "#FFFFFF",
-                
-                # Accent
-                "accent": "#0078D7",
-                "accent_hover": "#005A9E",
-                "accent_light": "#0078D733",
-                
-                # Semantic
-                "success": "#107C10",
-                "warning": "#B8860B",
-                "error": "#D13438",
-                "info": "#0078D7",
-                
-                # Tag colors
-                "tag_default": "#8E8E93",
-                "tag_red": "#FF3B30",
-                "tag_orange": "#FF9F0A",
-                "tag_yellow": "#FFCC00",
-                "tag_green": "#34C759",
-                "tag_blue": "#007AFF",
-                "tag_purple": "#AF52DE",
-                "tag_pink": "#FF2D92",
-            }
+            return dict(Colors._DARK)
+        return dict(Colors._LIGHT)
 
 
 # ==================== Spacing ====================
@@ -159,17 +162,20 @@ class Typography:
 
 # ==================== Theme Application ====================
 
-def setup_theme(root: tk.Tk) -> ttk.Style:
+def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system") -> ttk.Style:
     """Configure ttk style with Prodex design system."""
+    global _current_theme
+    _current_theme = theme
+
     style = ttk.Style(root)
-    
+
     # Use native theme as base
     try:
         style.theme_use("clam")  # Most customizable
     except tk.TclError:
         pass
-    
-    colors = Colors.get(CONFIG.theme)
+
+    colors = Colors.get(theme)
     fonts = Typography.get_sizes(CONFIG.font_size)
     family = Typography.get_font_family()
     
@@ -177,9 +183,20 @@ def setup_theme(root: tk.Tk) -> ttk.Style:
     
     # Frame
     style.configure("TFrame", background=colors["bg_primary"])
-    style.configure("Card.TFrame", background=colors["bg_secondary"], 
-                    borderwidth=1, relief="solid")
-    style.map("Card.TFrame", background=[("active", colors["bg_hover"])])
+    
+    # Card styles (Bootstrap-inspired)
+    style.configure("Card.TFrame", background=colors["bg_secondary"],
+                    borderwidth=1, relief="solid", bordercolor=colors["border"])
+    style.configure("CardHover.TFrame", background=colors["bg_tertiary"],
+                    borderwidth=1, relief="solid", bordercolor=colors["accent"])
+    style.configure("CardSelected.TFrame", background=colors["bg_selected"],
+                    borderwidth=2, relief="solid", bordercolor=colors["accent"])
+    
+    # Card typography
+    style.configure("CardTitle.TLabel", font=(family, fonts["body_strong"], "bold"),
+                    foreground=colors["text_primary"])
+    style.configure("CardSubtitle.TLabel", font=(family, fonts["caption"]),
+                    foreground=colors["text_muted"])
     
     # Label
     style.configure("TLabel", background=colors["bg_primary"], 
@@ -215,6 +232,15 @@ def setup_theme(root: tk.Tk) -> ttk.Style:
         padding=(Spacing.sm, Spacing.xs), borderwidth=0
     )
     style.map("Ghost.TButton",
+        background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])]
+    )
+    
+    # Accent ghost button (active toggle state)
+    style.configure("Accent.Ghost.TButton",
+        background="transparent", foreground=colors["accent"],
+        padding=(Spacing.sm, Spacing.xs), borderwidth=0
+    )
+    style.map("Accent.Ghost.TButton",
         background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])]
     )
     
@@ -343,10 +369,10 @@ def setup_theme(root: tk.Tk) -> ttk.Style:
 
 
 def get_colors(style: ttk.Style = None) -> dict:
-    """Get current color palette."""
+    """Get current color palette (uses active theme, not frozen CONFIG)."""
     if style and hasattr(style, "colors"):
         return style.colors
-    return Colors.get(CONFIG.theme)
+    return Colors.get(_current_theme)
 
 
 def create_tag_style(style: ttk.Style, name: str, color: str) -> None:
@@ -414,6 +440,10 @@ ICONS = {
     "vscode": "\u1F4BB",
     "terminal": "\u2328",
     "external_link": "\u2197",
+    
+    # View modes
+    "list": "\u2630",
+    "grid": "\u25A6",
 }
 
 
@@ -452,8 +482,7 @@ def detect_system_theme() -> Literal["light", "dark"]:
 
 
 def apply_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system") -> ttk.Style:
-    """Apply theme to root window."""
-    if theme == "system":
-        theme = detect_system_theme()
-    CONFIG.theme = theme
-    return setup_theme(root)
+    """Apply theme to root window (saves to db)."""
+    from app.db import set_setting
+    set_setting("theme", theme)
+    return setup_theme(root, theme)

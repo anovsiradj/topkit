@@ -1,4 +1,4 @@
-"""Prodex Main Window - Simplified with i18n, dynamic categories, and badges."""
+"""Prodex Main Window - Orchestrates Sidebar + Mainbar."""
 
 from __future__ import annotations
 import tkinter as tk
@@ -11,17 +11,19 @@ from typing import Optional, Callable
 from config import CONFIG
 from app.db import (
     get_all_categories, get_category_keys, get_category_values,
-    get_projects, get_recent_projects,
+    get_projects,
     create_project, update_project, delete_project, record_open,
-    update_project_categories, add_category, remove_category,
-    get_stats, get_language_setting, set_language_setting, Project
+    update_project_categories,
+    get_stats, get_language_setting, set_language_setting,
+    get_setting, Project
 )
 from app.i18n import set_language, t
 from app.ui.theme import setup_theme, get_colors, get_icon, Spacing, Typography, ICONS, detect_system_theme
-from app.ui.color import category_colors, lighten_color
+from app.ui.color import category_colors
+from app.ui.sidebar import Sidebar
+from app.ui.mainbar import Mainbar
 from app.ui.components import (
-    SearchEntry, CategoryChip, CategoryInput, ProjectRow, EmptyState,
-    ProjectDialog, CategoryDialog, ContextMenu, ToolTip
+    CategoryInput, ProjectDialog, CategoryDialog, ContextMenu, ToolTip
 )
 
 
@@ -31,9 +33,10 @@ class ProdexApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         
-        # Load language from db
+        # Load language + theme from db
         self.lang = get_language_setting()
         set_language(self.lang)
+        self.theme = get_setting("theme", "system")
         
         self.root.title(t("app_title"))
         self.root.geometry(f"{CONFIG.window_width}x{CONFIG.window_height}")
@@ -42,12 +45,13 @@ class ProdexApp:
         
         # State
         self.search_query = ""
+        self.category_filter: dict = {}
         self.projects: list[Project] = []
         self.selected_project: Optional[Project] = None
-        self.category_filter: dict = {}  # key -> list of values
+        self.view_mode: str = "list"  # mainbar view mode (survives UI rebuild)
         
         # Setup theme
-        self.style = setup_theme(root)
+        self.style = setup_theme(root, self.theme)
         self.colors = get_colors(self.style)
         
         # Build UI
@@ -133,21 +137,36 @@ class ProdexApp:
         help_menu.add_command(label=t("help_about"), command=self._show_about)
     
     def _build_layout(self):
-        """Build main window layout."""
+        """Build main window layout with sidebar + mainbar."""
         # Main paned window
         self.paned = ttk.PanedWindow(self.root, orient=tk.HORIZONTAL)
         self.paned.pack(fill=tk.BOTH, expand=True)
         
-        # ==== Sidebar ====
-        self.sidebar = ttk.Frame(self.paned, width=CONFIG.sidebar_width)
-        self.paned.add(self.sidebar, weight=0)
-        self.sidebar.pack_propagate(False)
-        self._build_sidebar()
+        # ==== SIDEBAR ====
+        self.sidebar_frame = ttk.Frame(self.paned, width=CONFIG.sidebar_width)
+        self.paned.add(self.sidebar_frame, weight=0)
+        self.sidebar_frame.pack_propagate(False)
         
-        # ==== Main Content ====
-        self.content = ttk.Frame(self.paned)
-        self.paned.add(self.content, weight=1)
-        self._build_content()
+        self.sidebar = Sidebar(
+            self.sidebar_frame,
+            on_search_change=self._on_search_change,
+            on_category_toggle=self._on_category_toggle,
+            on_filter_remove=self._on_filter_remove,
+            on_clear_filters=self._on_clear_filters
+        )
+        
+        # ==== MAINBAR ====
+        self.mainbar_frame = ttk.Frame(self.paned)
+        self.paned.add(self.mainbar_frame, weight=1)
+        
+        self.mainbar = Mainbar(
+            self.mainbar_frame,
+            on_project_click=self._on_project_click,
+            on_project_double_click=self._on_project_double_click,
+            on_project_context_menu=self._show_project_context_menu,
+            on_view_change=self._on_view_mode_change,
+            view_mode=self.view_mode
+        )
         
         # ==== Status Bar ====
         self.status_bar = ttk.Frame(self.root, height=28)
@@ -155,70 +174,14 @@ class ProdexApp:
         self.status_bar.pack_propagate(False)
         self._build_status_bar()
     
-    def _build_sidebar(self):
-        """Build simplified sidebar: search + category badges only."""
-        # Search (no header)
-        self.search_entry = SearchEntry(self.sidebar, placeholder=t("search_placeholder"),
-                                       on_change=self._on_search_change)
-        self.search_entry.pack(fill=tk.X, padx=Spacing.md, pady=Spacing.md)
-        
-        # Active filters display (if any)
-        self.active_filters_frame = ttk.Frame(self.sidebar)
-        self.active_filters_frame.pack(fill=tk.X, padx=Spacing.md)
-        
-        # Categories badges container
-        self.categories_frame = ttk.Frame(self.sidebar)
-        self.categories_frame.pack(fill=tk.BOTH, expand=True, padx=Spacing.md, pady=Spacing.sm)
-        
-        # Quick stats at bottom
-        ttk.Separator(self.sidebar).pack(fill=tk.X, padx=Spacing.md, pady=Spacing.sm)
-        self.stats_label = ttk.Label(self.sidebar, text="", style="Caption.TLabel")
-        self.stats_label.pack(fill=tk.X, padx=Spacing.md, pady=(0, Spacing.md))
-        self._update_sidebar_stats()
-    
-    def _build_content(self):
-        """Build main content area - just project list, no buttons."""
-        # Project list container
-        self.list_container = ttk.Frame(self.content)
-        self.list_container.pack(fill=tk.BOTH, expand=True, padx=Spacing.md, pady=Spacing.md)
-        
-        # Canvas for project list
-        self.projects_canvas = tk.Canvas(self.list_container, highlightthickness=0, 
-                                        bg=self.colors["bg_primary"])
-        self.projects_scrollbar = ttk.Scrollbar(self.list_container, orient=tk.VERTICAL,
-                                               command=self.projects_canvas.yview)
-        self.projects_inner = ttk.Frame(self.projects_canvas)
-        
-        self.projects_inner.bind("<Configure>", lambda e: self.projects_canvas.configure(
-            scrollregion=self.projects_canvas.bbox("all")))
-        self.projects_canvas.create_window((0, 0), window=self.projects_inner, anchor=tk.NW)
-        self.projects_canvas.configure(yscrollcommand=self.projects_scrollbar.set)
-        
-        self.projects_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self.projects_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        
-        self.projects_canvas.bind("<Enter>", lambda e: self.projects_canvas.bind_all(
-            "<MouseWheel>", self._on_projects_scroll))
-        self.projects_canvas.bind("<Leave>", lambda e: self.projects_canvas.unbind_all(
-            "<MouseWheel>"))
-        
-        # Empty state
-        self.empty_state = EmptyState(self.projects_inner, "folder",
-                                     t("content_no_projects"),
-                                     t("content_no_projects_msg"))
-        self.empty_state.pack(fill=tk.BOTH, expand=True)
-    
-    def _on_projects_scroll(self, event):
-        self.projects_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-    
     def _build_status_bar(self):
         """Build status bar."""
         self.status_label = ttk.Label(self.status_bar, text=t("status_ready"),
                                      style="Caption.TLabel")
         self.status_label.pack(side=tk.LEFT, padx=Spacing.md)
         
-        self.stats_label_bar = ttk.Label(self.status_bar, text="", style="Caption.TLabel")
-        self.stats_label_bar.pack(side=tk.RIGHT, padx=Spacing.md)
+        self.stats_label = ttk.Label(self.status_bar, text="", style="Caption.TLabel")
+        self.stats_label.pack(side=tk.RIGHT, padx=Spacing.md)
     
     def _bind_shortcuts(self):
         """Bind keyboard shortcuts."""
@@ -243,47 +206,10 @@ class ProdexApp:
     
     def _refresh_all(self):
         """Refresh all data from database."""
-        self._refresh_categories()
         self._refresh_projects()
-        self._update_status()
-    
-    def _refresh_categories(self):
-        """Refresh category badges display."""
-        # Clear existing
-        for widget in self.categories_frame.winfo_children():
-            widget.destroy()
-        
-        # Get all unique categories
-        all_cats = get_all_categories()
-        if not all_cats:
-            return
-        
-        # Render as badges, grouped by key
-        for key in sorted(all_cats.keys()):
-            # Key header
-            key_frame = ttk.Frame(self.categories_frame)
-            key_frame.pack(fill=tk.X, pady=(Spacing.sm, 0))
-            
-            # Key label
-            ttk.Label(key_frame, text=key + ":", style="Subtitle.TLabel").pack(side=tk.LEFT)
-            
-            # Values as badges
-            values_frame = ttk.Frame(key_frame)
-            values_frame.pack(side=tk.LEFT, fill=tk.X, expand=True)
-            
-            for value in sorted(all_cats[key]):
-                cat = f"{key}:{value}"
-                chip = CategoryChip(values_frame, cat, on_click=lambda c=cat: self._toggle_category_filter(c))
-                chip.pack(side=tk.LEFT, padx=Spacing.xs, pady=Spacing.xs)
     
     def _refresh_projects(self):
-        """Refresh project list."""
-        # Clear (but keep empty_state)
-        for widget in self.projects_inner.winfo_children():
-            if widget is not self.empty_state:
-                widget.destroy()
-        
-        # Get projects
+        """Refresh project list in mainbar."""
         self.projects = get_projects(
             category_filter=self.category_filter,
             search=self.search_query,
@@ -291,73 +217,15 @@ class ProdexApp:
             limit=500
         )
         
-        if not self.projects:
-            self.empty_state.pack(fill=tk.BOTH, expand=True)
-        else:
-            self.empty_state.pack_forget()
-            for project in self.projects:
-                row = ProjectRow(self.projects_inner, project,
-                               on_click=lambda p: self._on_project_click(p),
-                               on_double_click=lambda p: self._open_in_editor(p),
-                               on_context_menu=lambda p, x, y: self._show_project_context_menu(p, x, y))
-                row.pack(fill=tk.X, pady=1)
-        
+        self.mainbar.refresh(self.projects)
+        self.sidebar.refresh_categories()
+        self.sidebar.set_filters(self.category_filter)
         self._update_status()
-        self._update_active_filters_display()
-        self._update_sidebar_stats()
-    
-    def _update_active_filters_display(self):
-        """Update active filters display in sidebar."""
-        for widget in self.active_filters_frame.winfo_children():
-            widget.destroy()
-        
-        if not self.category_filter:
-            return
-        
-        # Active filters label
-        ttk.Label(self.active_filters_frame, text=t("sidebar_active_filters"),
-                style="Subtitle.TLabel").pack(anchor=tk.W, pady=(Spacing.sm, Spacing.xs))
-        
-        # Filter chips
-        chips_frame = ttk.Frame(self.active_filters_frame)
-        chips_frame.pack(fill=tk.X)
-        
-        for key, values in self.category_filter.items():
-            for value in values:
-                frame = ttk.Frame(chips_frame)
-                frame.pack(side=tk.LEFT, padx=Spacing.xs, pady=Spacing.xs)
-                
-                fg_color, bg_color = category_colors(key)
-                lbl = ttk.Label(frame, text=f"{key}:{value}",
-                              foreground=fg_color,
-                              background=bg_color,
-                              font=(Typography.get_font_family(), Typography.get_sizes()["caption"], "bold"),
-                              padding=(Spacing.sm, Spacing.xs),
-                              cursor="hand2")
-                lbl.pack(side=tk.LEFT)
-                lbl.bind("<Button-1>", lambda e, k=key, v=value: self._remove_filter(k, v))
-                
-                btn = ttk.Button(frame, text=get_icon("close"), style="Ghost.TButton",
-                                width=2, command=lambda k=key, v=value: self._remove_filter(k, v))
-                btn.pack(side=tk.LEFT)
-        
-        # Clear all button
-        ttk.Button(self.active_filters_frame, text=t("sidebar_clear_all"),
-                  style="Ghost.TButton", command=self._clear_filters).pack(fill=tk.X, pady=Spacing.sm)
-    
-    def _update_sidebar_stats(self):
-        """Update stats in sidebar."""
-        stats = get_stats()
-        text = t("sidebar_stats",
-                 projects=stats['total_projects'],
-                 keys=stats['category_keys'],
-                 values=stats['total_categories'])
-        self.stats_label.configure(text=text)
     
     def _update_status(self):
         """Update status bar."""
         stats = get_stats()
-        self.stats_label_bar.configure(
+        self.stats_label.configure(
             text=t("sidebar_stats",
                    projects=stats['total_projects'],
                    keys=stats['category_keys'],
@@ -382,32 +250,25 @@ class ProdexApp:
         self.search_query = query
         self._refresh_projects()
     
-    def _focus_search(self):
-        self.search_entry.focus_set()
-        self.search_entry.select_range(0, tk.END)
-    
-    def _toggle_category_filter(self, cat: str):
-        """Toggle category filter on/off when badge clicked."""
+    def _on_category_toggle(self, cat: str):
+        """Toggle category filter when badge clicked."""
         if ':' not in cat:
             return
         key, value = cat.split(':', 1)
         
         if key in self.category_filter:
             if value in self.category_filter[key]:
-                # Remove if already active
                 self.category_filter[key].remove(value)
                 if not self.category_filter[key]:
                     del self.category_filter[key]
             else:
-                # Add to existing key
                 self.category_filter[key].append(value)
         else:
-            # New key
             self.category_filter[key] = [value]
         
         self._refresh_projects()
     
-    def _remove_filter(self, key: str, value: str):
+    def _on_filter_remove(self, key: str, value: str):
         """Remove a single filter value."""
         if key in self.category_filter:
             self.category_filter[key] = [v for v in self.category_filter[key] if v != value]
@@ -415,17 +276,21 @@ class ProdexApp:
                 del self.category_filter[key]
             self._refresh_projects()
     
-    def _clear_filters(self):
+    def _on_clear_filters(self):
         self.category_filter = {}
         self.search_query = ""
-        self.search_entry.set_value("")
+        self.sidebar.clear_search()
         self._refresh_projects()
+    
+    def _clear_filters(self):
+        self._on_clear_filters()
+    
+    def _focus_search(self):
+        self.sidebar.focus_search()
     
     def _clear_selection(self):
         self.selected_project = None
-        for widget in self.projects_inner.winfo_children():
-            if isinstance(widget, ProjectRow):
-                widget.configure(style="TFrame")
+        self.mainbar.clear_selection()
     
     def _navigate_projects(self, direction: int):
         if not self.projects:
@@ -436,7 +301,6 @@ class ProdexApp:
         else:
             idx = 0 if direction > 0 else len(self.projects) - 1
         self._on_project_click(self.projects[idx])
-        self.projects_canvas.yview_moveto(idx / max(1, len(self.projects)))
     
     def _activate_selected(self):
         if self.selected_project:
@@ -444,99 +308,37 @@ class ProdexApp:
     
     def _on_project_click(self, project: Project):
         self.selected_project = project
-        for widget in self.projects_inner.winfo_children():
-            if isinstance(widget, ProjectRow):
-                if widget.project.id == project.id:
-                    widget.configure(style="Card.TFrame")
-                else:
-                    widget.configure(style="TFrame")
+        self.mainbar.highlight_selected(project)
+    
+    def _on_project_double_click(self, project: Project):
+        self._open_in_editor(project)
+    
+    def _on_view_mode_change(self, mode: str):
+        """Persist mainbar view mode so it survives UI rebuilds."""
+        self.view_mode = mode
     
     # ==================== Actions ====================
     
     def _import_folder(self):
+        """Pick a folder → that folder IS the project. No subfolder scanning."""
         path = filedialog.askdirectory(title=t("dialog_import_projects"))
         if not path:
             return
         
-        project_indicators = ['.git', 'package.json', 'pyproject.toml', 'Cargo.toml',
-                              'go.mod', 'pom.xml', 'build.gradle', '.sln']
-        
-        projects_found = []
-        for item in Path(path).iterdir():
-            if item.is_dir() and not item.name.startswith('.'):
-                projects_found.append(item)
-        
-        if not projects_found:
-            messagebox.showinfo(t("content_no_projects"), t("msg_no_projects_found"))
+        folder = Path(path)
+        try:
+            create_project(name=folder.name, path=str(folder))
+        except Exception as e:
+            # Likely duplicate path (UNIQUE constraint) - silently ignore
+            print(t("msg_failed_import", folder=folder, error=e))
             return
-        
-        class ImportDialog(tk.Toplevel):
-            def __init__(self, parent, folders):
-                super().__init__(parent)
-                self.title(t("dialog_import_projects"))
-                self.geometry("500x400")
-                self.transient(parent)
-                self.grab_set()
-                
-                self.folders = folders
-                self.selected = []
-                
-                ttk.Label(self, text=t("dialog_select_folders"), style="Title.TLabel").pack(
-                    padx=20, pady=10, anchor=tk.W)
-                
-                canvas = tk.Canvas(self, highlightthickness=0)
-                scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=canvas.yview)
-                inner = ttk.Frame(canvas)
-                
-                inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-                canvas.create_window((0, 0), window=inner, anchor=tk.NW)
-                canvas.configure(yscrollcommand=scrollbar.set)
-                
-                self.vars = {}
-                for folder in folders:
-                    var = tk.BooleanVar(value=True)
-                    self.vars[folder] = var
-                    cb = ttk.Checkbutton(inner, text=folder.name, variable=var)
-                    cb.pack(anchor=tk.W, padx=20, pady=2)
-                    ToolTip(cb, str(folder))
-                
-                canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(20, 0), pady=10)
-                scrollbar.pack(side=tk.RIGHT, fill=tk.Y, pady=10, padx=(0, 20))
-                
-                btn_frame = ttk.Frame(self)
-                btn_frame.pack(fill=tk.X, padx=20, pady=10)
-                ttk.Button(btn_frame, text=t("dialog_cancel"), command=self.cancel).pack(side=tk.RIGHT)
-                ttk.Button(btn_frame, text=t("dialog_import"), style="Accent.TButton",
-                          command=self.ok).pack(side=tk.RIGHT, padx=10)
-                
-                self.bind("<Escape>", lambda e: self.cancel())
-            
-            def ok(self):
-                self.selected = [f for f, v in self.vars.items() if v.get()]
-                self.grab_release()
-                self.destroy()
-            
-            def cancel(self):
-                self.selected = []
-                self.grab_release()
-                self.destroy()
-        
-        dialog = ImportDialog(self.root, projects_found)
-        self.root.wait_window(dialog)
-        
-        if dialog.selected:
-            for folder in dialog.selected:
-                try:
-                    create_project(name=folder.name, path=str(folder))
-                except Exception as e:
-                    print(t("msg_failed_import", folder=folder, error=e))
-            self._refresh_all()
+        self._refresh_all()
     
     def _manage_categories(self):
         all_cats = get_all_categories()
         dialog = CategoryDialog(self.root, all_cats)
         self.root.wait_window(dialog)
-        self._refresh_categories()
+        self._refresh_all()
     
     def _toggle_pin(self, project: Project = None):
         project = project or self.selected_project
@@ -656,14 +458,15 @@ class ProdexApp:
         return None
     
     def _toggle_sidebar(self):
-        if self.sidebar.winfo_viewable():
-            self.paned.forget(self.sidebar)
+        if self.sidebar_frame.winfo_viewable():
+            self.paned.forget(self.sidebar_frame)
         else:
-            self.paned.insert(0, self.sidebar, weight=0)
+            self.paned.insert(0, self.sidebar_frame, weight=0)
     
     def _set_theme(self, theme: str):
         from app.ui.theme import apply_theme
-        apply_theme(self.root, theme)
+        self.theme = theme
+        self.style = apply_theme(self.root, theme)
         self.colors = get_colors(self.style)
         self._refresh_all()
     
@@ -672,16 +475,13 @@ class ProdexApp:
         self.lang = lang
         set_language(lang)
         set_language_setting(lang)
-        # Rebuild UI to apply translations
         self._rebuild_ui()
     
     def _rebuild_ui(self):
         """Rebuild entire UI with new language."""
-        # Destroy all widgets
         for widget in self.root.winfo_children():
             widget.destroy()
         
-        # Rebuild
         self._build_menu()
         self._build_layout()
         self._bind_shortcuts()
@@ -694,7 +494,6 @@ class ProdexApp:
         messagebox.showinfo(t("shortcuts_title"), t("shortcuts_content"))
     
     def _show_about(self):
-        from config import CONFIG
         messagebox.showinfo(t("about_title"), t("about_content", version=CONFIG.version))
     
     def _show_project_context_menu(self, project: Project, x: int, y: int):

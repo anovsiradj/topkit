@@ -124,7 +124,7 @@ class TestAppRefresh(unittest.TestCase):
 
     def test_refresh_categories(self):
         app = ProdexApp(self.root)
-        app._refresh_categories()
+        app.sidebar.refresh_categories()
         # Should not crash
 
 
@@ -285,12 +285,12 @@ class TestCategoryFiltering(unittest.TestCase):
             add_category(p2.id, 'language', 'javascript')
             
             # Toggle filter on
-            app._toggle_category_filter('language:python')
+            app._on_category_toggle('language:python')
             
             self.assertEqual(app.category_filter, {'language': ['python']})
             
             # Toggle filter off
-            app._toggle_category_filter('language:python')
+            app._on_category_toggle('language:python')
             
             self.assertEqual(app.category_filter, {})
 
@@ -300,18 +300,18 @@ class TestCategoryFiltering(unittest.TestCase):
         app = ProdexApp(self.root)
         app.category_filter = {'language': ['python', 'javascript'], 'framework': ['django']}
         
-        app._remove_filter('language', 'python')
+        app._on_filter_remove('language', 'python')
         
         self.assertEqual(app.category_filter, {
             'language': ['javascript'],
             'framework': ['django']
         })
         
-        app._remove_filter('language', 'javascript')
+        app._on_filter_remove('language', 'javascript')
         
         self.assertEqual(app.category_filter, {'framework': ['django']})
         
-        app._remove_filter('framework', 'django')
+        app._on_filter_remove('framework', 'django')
         
         self.assertEqual(app.category_filter, {})
 
