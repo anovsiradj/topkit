@@ -1,11 +1,12 @@
-"""Full-Circle Business Logic Tests for Prodex.
+"""Full-Circle Business Logic Tests for Prodex (Simplified).
 
 Tests cover:
 - Idempotency (SSoT)
 - Create/Delete/Update consistency
-- State transitions (A→B→C→D→E→F)
+- State transitions
 - Relational integrity
 - FTS sync
+- Category management (key:val)
 """
 
 from __future__ import annotations
@@ -13,7 +14,6 @@ import sys
 import os
 import tempfile
 import sqlite3
-import unittest
 from pathlib import Path
 
 # Ensure app is importable
@@ -21,12 +21,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from app.db import (
     get_conn, create_project, update_project, delete_project, get_project,
-    create_group, update_group, delete_group, get_group,
-    create_tag, update_tag, delete_tag, get_tag,
-    add_tag, remove_tag, set_tags, get_project_tags,
+    update_project_categories, add_category, remove_category,
     record_open, get_recent_projects,
-    get_stats, get_groups, get_tags, get_or_create_tag, get_projects
+    get_stats, get_all_categories, get_category_keys, get_category_values,
+    get_projects
 )
+import unittest
 
 
 class TestIdempotency(unittest.TestCase):
@@ -35,9 +35,8 @@ class TestIdempotency(unittest.TestCase):
     def setUp(self):
         """Clean up before each test."""
         conn = get_conn()
-        conn.execute('DELETE FROM project_tags')
+        conn.execute('DELETE FROM categories')
         conn.execute('DELETE FROM projects')
-        conn.execute('DELETE FROM tags WHERE is_system = 0')
         conn.commit()
 
     def test_create_project_duplicate_path_raises(self):
@@ -47,37 +46,22 @@ class TestIdempotency(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 create_project('Test', tmpdir)
 
-    def test_create_tag_duplicate_name_raises(self):
-        """Creating tag with same name should raise IntegrityError."""
-        create_tag('existing-tag', 'tag', '#FF0000')
-        with self.assertRaises(sqlite3.IntegrityError):
-            create_tag('existing-tag', 'tag', '#00FF00')
-
-    def test_get_or_create_tag_idempotent(self):
-        """get_or_create_tag returns same ID on repeated calls."""
-        t1 = get_or_create_tag('existing-tag', 'tag', '#0000FF')
-        t2 = get_or_create_tag('existing-tag', 'tag', '#FFFF00')
-        self.assertEqual(t1.id, t2.id, "Should return same tag")
-
-    def test_add_tag_duplicate_returns_false(self):
-        """Adding same tag twice returns False."""
+    def test_add_category_duplicate_returns_false(self):
+        """Adding same category twice returns False."""
         with tempfile.TemporaryDirectory() as tmpdir:
             p = create_project('Test', tmpdir)
-            tag = get_or_create_tag('test-tag', 'tag')
-            add_tag(p.id, tag.id)
-            result = add_tag(p.id, tag.id)
-            self.assertFalse(result, "Should return False for duplicate")
+            add_category(p.id, 'language', 'python')
+            result = add_category(p.id, 'language', 'python')
+            self.assertFalse(result)
 
-    def test_set_tags_twice_same_result(self):
-        """Setting same tags twice produces same result."""
+    def test_set_categories_idempotent(self):
+        """Setting same categories twice produces same result."""
         with tempfile.TemporaryDirectory() as tmpdir:
             p = create_project('Test', tmpdir)
-            tag1 = get_or_create_tag('tag1', 'tag')
-            tag2 = get_or_create_tag('tag2', 'tag')
-            set_tags(p.id, [tag1.id, tag2.id])
-            set_tags(p.id, [tag1.id, tag2.id])
-            tags = get_project_tags(p.id)
-            self.assertEqual(len(tags), 2)
+            update_project_categories(p.id, ['language:python', 'framework:django'])
+            update_project_categories(p.id, ['language:python', 'framework:django'])
+            proj = get_project(p.id)
+            self.assertEqual(len(proj.categories), 2)
 
 
 class TestCrudConsistency(unittest.TestCase):
@@ -86,14 +70,12 @@ class TestCrudConsistency(unittest.TestCase):
     def setUp(self):
         """Clean up before each test."""
         conn = get_conn()
-        conn.execute('DELETE FROM project_tags')
+        conn.execute('DELETE FROM categories')
         conn.execute('DELETE FROM projects')
-        conn.execute('DELETE FROM groups WHERE is_system = 0')
-        conn.execute('DELETE FROM tags WHERE is_system = 0')
         conn.commit()
 
     def test_project_lifecycle(self):
-        """Project: create → update → soft delete → restore → hard delete."""
+        """Project: create → update → archive → restore → hard delete."""
         with tempfile.TemporaryDirectory() as tmpdir:
             # Create
             p = create_project('Lifecycle', tmpdir, description='Original')
@@ -106,7 +88,7 @@ class TestCrudConsistency(unittest.TestCase):
             self.assertEqual(p.description, 'Changed')
             self.assertTrue(p.is_pinned)
 
-            # Soft delete (archive)
+            # Archive (soft delete)
             deleted = delete_project(p.id, hard=False)
             self.assertTrue(deleted)
             p = get_project(p.id)
@@ -122,30 +104,42 @@ class TestCrudConsistency(unittest.TestCase):
             p = get_project(p.id)
             self.assertIsNone(p)
 
-    def test_group_lifecycle(self):
-        """Group: create → update → delete with reassign."""
-        g = create_group('Group Life', color='#FF00FF')
-        g = update_group(g.id, name='Renamed', description='Desc')
-        self.assertEqual(g.name, 'Renamed')
-        delete_group(g.id, reassign_to=1)
-
-    def test_tag_lifecycle(self):
-        """Tag: create → update → delete."""
-        t = create_tag('tag-life', 'tag', '#00FFFF')
-        t = update_tag(t.id, color='#FF0000')
-        self.assertEqual(t.color, '#FF0000')
-        delete_tag(t.id)
+    def test_category_management(self):
+        """Category: add → list → remove."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            
+            # Add categories
+            add_category(p.id, 'language', 'python')
+            add_category(p.id, 'framework', 'django')
+            add_category(p.id, 'language', 'javascript')
+            
+            proj = get_project(p.id)
+            self.assertEqual(len(proj.categories), 3)
+            self.assertIn('language:python', proj.categories)
+            self.assertIn('framework:django', proj.categories)
+            self.assertIn('language:javascript', proj.categories)
+            
+            # Remove one
+            remove_category(p.id, 'language', 'javascript')
+            proj = get_project(p.id)
+            self.assertEqual(len(proj.categories), 2)
+            
+            # Replace all
+            update_project_categories(p.id, ['runtime:deno', 'type:api'])
+            proj = get_project(p.id)
+            self.assertEqual(len(proj.categories), 2)
+            self.assertIn('runtime:deno', proj.categories)
 
 
 class TestStateTransitions(unittest.TestCase):
-    """Test state transitions A→B→C→D→E→F."""
+    """Test state transitions."""
 
     def setUp(self):
         """Clean up before each test."""
         conn = get_conn()
-        conn.execute('DELETE FROM project_tags')
+        conn.execute('DELETE FROM categories')
         conn.execute('DELETE FROM projects')
-        conn.execute('DELETE FROM tags WHERE is_system = 0')
         conn.commit()
 
     def test_project_state_transitions(self):
@@ -178,34 +172,31 @@ class TestStateTransitions(unittest.TestCase):
             delete_project(p.id, hard=True)
             self.assertIsNone(get_project(p.id))
 
-    def test_tag_flag_transitions(self):
-        """Tag/Flag states: none → add tag → add flag → replace → clear."""
+    def test_category_transitions(self):
+        """Category states: none → add → add another key → replace → clear."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            p = create_project('TagStates', tmpdir)
-            tag = get_or_create_tag('work', 'tag')
-            flag = get_or_create_tag('urgent', 'flag')
+            p = create_project('CatStates', tmpdir)
             
-            # A: No tags
-            self.assertEqual(len(get_project_tags(p.id)), 0)
+            # A: No categories
+            self.assertEqual(len(get_project(p.id).categories), 0)
             
-            # B: Add tag
-            add_tag(p.id, tag.id)
-            self.assertEqual(len(get_project_tags(p.id)), 1)
+            # B: Add first category
+            add_category(p.id, 'language', 'python')
+            self.assertEqual(len(get_project(p.id).categories), 1)
             
-            # C: Add flag
-            add_tag(p.id, flag.id)
-            self.assertEqual(len(get_project_tags(p.id)), 2)
+            # C: Add another key
+            add_category(p.id, 'framework', 'django')
+            self.assertEqual(len(get_project(p.id).categories), 2)
             
-            # D: Replace with set_tags
-            tag2 = get_or_create_tag('personal', 'tag')
-            set_tags(p.id, [tag2.id])
-            tags = get_project_tags(p.id)
-            self.assertEqual(len(tags), 1)
-            self.assertEqual(tags[0].name, 'personal')
+            # D: Replace all
+            update_project_categories(p.id, ['runtime:deno', 'type:api'])
+            proj = get_project(p.id)
+            self.assertEqual(len(proj.categories), 2)
+            self.assertIn('runtime:deno', proj.categories)
             
             # E: Clear all
-            set_tags(p.id, [])
-            self.assertEqual(len(get_project_tags(p.id)), 0)
+            update_project_categories(p.id, [])
+            self.assertEqual(len(get_project(p.id).categories), 0)
 
 
 class TestRelationalIntegrity(unittest.TestCase):
@@ -214,33 +205,31 @@ class TestRelationalIntegrity(unittest.TestCase):
     def setUp(self):
         """Clean up before each test."""
         conn = get_conn()
-        conn.execute('DELETE FROM project_tags')
+        conn.execute('DELETE FROM categories')
         conn.execute('DELETE FROM projects')
-        conn.execute('DELETE FROM groups WHERE is_system = 0')
-        conn.execute('DELETE FROM tags WHERE is_system = 0')
         conn.commit()
 
-    def test_delete_group_reassigns_projects(self):
-        """Deleting group with reassign_to moves projects."""
+    def test_delete_project_cascades_categories(self):
+        """Deleting project removes its categories."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            g = create_group('Temp Group', color='#00FF00')
-            p = create_project('In Group', tmpdir, group_id=g.id)
-            self.assertEqual(p.group_id, g.id)
+            p = create_project('Test', tmpdir)
+            add_category(p.id, 'language', 'python')
+            add_category(p.id, 'framework', 'django')
             
-            delete_group(g.id, reassign_to=1)
-            p = get_project(p.id)
-            self.assertEqual(p.group_id, 1)
-
-    def test_delete_tag_cascades(self):
-        """Deleting tag removes from project_tags."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            p = create_project('Tagged', tmpdir)
-            tag = create_tag('to-delete', 'tag')
-            add_tag(p.id, tag.id)
+            # Verify categories exist
+            cats_before = get_conn().execute(
+                "SELECT COUNT(*) FROM categories WHERE project_id = ?", (p.id,)
+            ).fetchone()[0]
+            self.assertEqual(cats_before, 2)
             
-            self.assertEqual(len(get_project_tags(p.id)), 1)
-            delete_tag(tag.id)
-            self.assertEqual(len(get_project_tags(p.id)), 0)
+            # Delete project
+            delete_project(p.id, hard=True)
+            
+            # Categories should be gone (CASCADE)
+            cats_after = get_conn().execute(
+                "SELECT COUNT(*) FROM categories WHERE project_id = ?", (p.id,)
+            ).fetchone()[0]
+            self.assertEqual(cats_after, 0)
 
     def test_record_open_updates_recent(self):
         """record_open adds to recent_projects and updates last_opened_at."""
@@ -257,17 +246,12 @@ class TestFtsSync(unittest.TestCase):
     def setUp(self):
         """Clean up before each test."""
         conn = get_conn()
-        conn.execute('DELETE FROM project_tags')
+        conn.execute('DELETE FROM categories')
         conn.execute('DELETE FROM projects')
-        conn.execute('DELETE FROM projects_fts')
         conn.commit()
 
     def test_fts_sync_on_create(self):
         """FTS index updated on project creation."""
-        conn = get_conn()
-        conn.execute('DELETE FROM projects WHERE name LIKE "Searchable%"')
-        conn.commit()
-        
         with tempfile.TemporaryDirectory() as tmpdir:
             p = create_project('Searchable Project', tmpdir, description='Searchable description')
             projects = get_projects(search='Searchable')
@@ -276,15 +260,9 @@ class TestFtsSync(unittest.TestCase):
 
     def test_fts_sync_on_update(self):
         """FTS index updated on project update."""
-        conn = get_conn()
-        conn.execute('DELETE FROM projects WHERE name LIKE "Old Name%" OR name LIKE "New Name%"')
-        conn.commit()
-        
         with tempfile.TemporaryDirectory() as tmpdir:
             p = create_project('Old Name', tmpdir)
-            new_path = str(Path(tmpdir) / 'new_folder')
-            Path(new_path).mkdir()
-            p = update_project(p.id, path=new_path, name='New Name')
+            p = update_project(p.id, name='New Name')
             
             projects = get_projects(search='New Name')
             matching = [pr for pr in projects if pr.id == p.id]
@@ -292,10 +270,6 @@ class TestFtsSync(unittest.TestCase):
 
     def test_fts_sync_on_delete(self):
         """FTS index cleaned up on project hard delete."""
-        conn = get_conn()
-        conn.execute('DELETE FROM projects WHERE name LIKE "To Delete%"')
-        conn.commit()
-        
         with tempfile.TemporaryDirectory() as tmpdir:
             p = create_project('To Delete', tmpdir)
             delete_project(p.id, hard=True)
@@ -303,6 +277,91 @@ class TestFtsSync(unittest.TestCase):
             projects = get_projects(search='To Delete')
             matching = [pr for pr in projects if pr.id == p.id]
             self.assertEqual(len(matching), 0)
+
+
+class TestCategoryQueries(unittest.TestCase):
+    """Test category query functions."""
+
+    def setUp(self):
+        """Clean up before each test."""
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+
+    def test_get_all_categories(self):
+        """get_all_categories returns key->values mapping."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p1 = create_project('Proj1', tmpdir + '/1')
+            p2 = create_project('Proj2', tmpdir + '/2')
+            
+            add_category(p1.id, 'language', 'python')
+            add_category(p1.id, 'framework', 'django')
+            add_category(p2.id, 'language', 'javascript')
+            add_category(p2.id, 'runtime', 'deno')
+            
+            all_cats = get_all_categories()
+            self.assertEqual(set(all_cats.keys()), {'language', 'framework', 'runtime'})
+            self.assertEqual(set(all_cats['language']), {'python', 'javascript'})
+            self.assertEqual(all_cats['framework'], ['django'])
+            self.assertEqual(all_cats['runtime'], ['deno'])
+
+    def test_get_category_keys(self):
+        """get_category_keys returns unique keys."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            add_category(p.id, 'language', 'python')
+            add_category(p.id, 'language', 'javascript')
+            add_category(p.id, 'framework', 'django')
+            
+            keys = get_category_keys()
+            self.assertEqual(set(keys), {'language', 'framework'})
+
+    def test_get_category_values(self):
+        """get_category_values returns values for a key."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            add_category(p.id, 'language', 'python')
+            add_category(p.id, 'language', 'javascript')
+            add_category(p.id, 'framework', 'django')
+            
+            values = get_category_values('language')
+            self.assertEqual(set(values), {'python', 'javascript'})
+            
+            values = get_category_values('framework')
+            self.assertEqual(values, ['django'])
+
+    def test_category_filtering(self):
+        """get_projects with category_filter works correctly."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p1 = create_project('Python Django', tmpdir + '/1')
+            p2 = create_project('Python Flask', tmpdir + '/2')
+            p3 = create_project('JS React', tmpdir + '/3')
+            
+            add_category(p1.id, 'language', 'python')
+            add_category(p1.id, 'framework', 'django')
+            add_category(p2.id, 'language', 'python')
+            add_category(p2.id, 'framework', 'flask')
+            add_category(p3.id, 'language', 'javascript')
+            add_category(p3.id, 'framework', 'react')
+            
+            # Filter by language:python
+            projects = get_projects(category_filter={'language': ['python']})
+            self.assertEqual(len(projects), 2)
+            
+            # Filter by language:python AND framework:django
+            projects = get_projects(category_filter={
+                'language': ['python'],
+                'framework': ['django']
+            })
+            self.assertEqual(len(projects), 1)
+            self.assertEqual(projects[0].name, 'Python Django')
+            
+            # Filter by multiple values for same key
+            projects = get_projects(category_filter={
+                'framework': ['django', 'flask']
+            })
+            self.assertEqual(len(projects), 2)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,404 @@
+"""Tests for app.db - Database operations."""
+
+from __future__ import annotations
+import sys
+import os
+import tempfile
+import sqlite3
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from app.db import (
+    get_conn, create_project, update_project, delete_project, get_project,
+    update_project_categories, add_category, remove_category,
+    record_open, get_recent_projects,
+    get_stats, get_all_categories, get_category_keys, get_category_values,
+    get_projects, get_project_tags
+)
+
+
+class TestDatabaseConnection(unittest.TestCase):
+    """Test database connection."""
+
+    def test_singleton_connection(self):
+        conn1 = get_conn()
+        conn2 = get_conn()
+        self.assertIs(conn1, conn2)
+
+    def test_wal_mode(self):
+        conn = get_conn()
+        wal = conn.execute("PRAGMA journal_mode").fetchone()
+        self.assertEqual(wal[0], "wal")
+
+    def test_foreign_keys(self):
+        conn = get_conn()
+        fk = conn.execute("PRAGMA foreign_keys").fetchone()
+        self.assertEqual(fk[0], 1)
+
+
+class TestSchema(unittest.TestCase):
+    """Test database schema."""
+
+    def test_tables_exist(self):
+        conn = get_conn()
+        tables = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchall()
+        table_names = {t[0] for t in tables}
+        
+        expected = {
+            'schema_version', 'projects', 'categories',
+            'recent_projects', 'projects_fts'
+        }
+        self.assertTrue(expected.issubset(table_names))
+
+    def test_indexes_exist(self):
+        conn = get_conn()
+        indexes = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'"
+        ).fetchall()
+        index_names = {i[0] for i in indexes}
+        
+        expected = {
+            'idx_categories_project', 'idx_categories_key', 
+            'idx_categories_key_value'
+        }
+        self.assertTrue(expected.issubset(index_names))
+
+    def test_triggers_exist(self):
+        conn = get_conn()
+        triggers = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='trigger'"
+        ).fetchall()
+        trigger_names = {t[0] for t in triggers}
+        
+        expected = {'projects_ai', 'projects_ad', 'projects_au'}
+        self.assertTrue(expected.issubset(trigger_names))
+
+    def test_views_exist(self):
+        conn = get_conn()
+        views = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='view'"
+        ).fetchall()
+        view_names = {v[0] for v in views}
+        
+        self.assertIn('v_projects_detailed', view_names)
+
+
+class TestProjectOperations(unittest.TestCase):
+    """Test project CRUD operations."""
+
+    def setUp(self):
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+
+    def test_create_project(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test Project', tmpdir, description='Test desc')
+            self.assertEqual(p.name, 'Test Project')
+            self.assertEqual(p.path, str(Path(tmpdir).resolve()))
+            self.assertEqual(p.description, 'Test desc')
+            self.assertFalse(p.is_pinned)
+            self.assertFalse(p.is_archived)
+
+    def test_create_project_duplicate_path(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            create_project('Test', tmpdir)
+            with self.assertRaises(sqlite3.IntegrityError):
+                create_project('Test2', tmpdir)
+
+    def test_update_project(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            p = update_project(p.id, name='Updated', is_pinned=True)
+            self.assertEqual(p.name, 'Updated')
+            self.assertTrue(p.is_pinned)
+
+    def test_update_project_path(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            new_path = str(Path(tmpdir) / 'new_folder')
+            Path(new_path).mkdir()
+            p = update_project(p.id, path=new_path)
+            self.assertEqual(p.path, new_path)
+
+    def test_soft_delete(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            deleted = delete_project(p.id, hard=False)
+            self.assertTrue(deleted)
+            p = get_project(p.id)
+            self.assertTrue(p.is_archived)
+
+    def test_restore_from_archive(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            delete_project(p.id, hard=False)
+            p = update_project(p.id, is_archived=False)
+            self.assertFalse(p.is_archived)
+
+    def test_hard_delete(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            deleted = delete_project(p.id, hard=True)
+            self.assertTrue(deleted)
+            p = get_project(p.id)
+            self.assertIsNone(p)
+
+    def test_get_project_with_categories(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir, categories=['language:python', 'framework:django'])
+            proj = get_project(p.id)
+            self.assertEqual(set(proj.categories), {'language:python', 'framework:django'})
+
+
+class TestCategoryOperations(unittest.TestCase):
+    """Test category operations."""
+
+    def setUp(self):
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+
+    def test_add_category(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            result = add_category(p.id, 'language', 'python')
+            self.assertTrue(result)
+            
+            # Duplicate should return False
+            result = add_category(p.id, 'language', 'python')
+            self.assertFalse(result)
+
+    def test_remove_category(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            add_category(p.id, 'language', 'python')
+            result = remove_category(p.id, 'language', 'python')
+            self.assertTrue(result)
+            
+            # Removing non-existent returns False
+            result = remove_category(p.id, 'language', 'python')
+            self.assertFalse(result)
+
+    def test_update_project_categories(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            update_project_categories(p.id, ['language:python', 'framework:django'])
+            proj = get_project(p.id)
+            self.assertEqual(set(proj.categories), {'language:python', 'framework:django'})
+            
+            # Replace all
+            update_project_categories(p.id, ['runtime:deno'])
+            proj = get_project(p.id)
+            self.assertEqual(proj.categories, ['runtime:deno'])
+            
+            # Clear all
+            update_project_categories(p.id, [])
+            proj = get_project(p.id)
+            self.assertEqual(proj.categories, [])
+
+    def test_cascade_delete(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            add_category(p.id, 'language', 'python')
+            add_category(p.id, 'framework', 'django')
+            
+            # Verify categories exist
+            count_before = get_conn().execute(
+                "SELECT COUNT(*) FROM categories WHERE project_id = ?", (p.id,)
+            ).fetchone()[0]
+            self.assertEqual(count_before, 2)
+            
+            # Delete project
+            delete_project(p.id, hard=True)
+            
+            # Categories should be gone
+            count_after = get_conn().execute(
+                "SELECT COUNT(*) FROM categories WHERE project_id = ?", (p.id,)
+            ).fetchone()[0]
+            self.assertEqual(count_after, 0)
+
+
+class TestCategoryQueries(unittest.TestCase):
+    """Test category query functions."""
+
+    def setUp(self):
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+
+    def test_get_all_categories(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p1 = create_project('P1', tmpdir + '/1')
+            p2 = create_project('P2', tmpdir + '/2')
+            
+            add_category(p1.id, 'language', 'python')
+            add_category(p1.id, 'framework', 'django')
+            add_category(p2.id, 'language', 'javascript')
+            add_category(p2.id, 'runtime', 'deno')
+            
+            all_cats = get_all_categories()
+            self.assertEqual(set(all_cats.keys()), {'language', 'framework', 'runtime'})
+            self.assertEqual(set(all_cats['language']), {'python', 'javascript'})
+            self.assertEqual(all_cats['framework'], ['django'])
+            self.assertEqual(all_cats['runtime'], ['deno'])
+
+    def test_get_category_keys(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            add_category(p.id, 'language', 'python')
+            add_category(p.id, 'language', 'javascript')
+            add_category(p.id, 'framework', 'django')
+            
+            keys = get_category_keys()
+            self.assertEqual(set(keys), {'language', 'framework'})
+
+    def test_get_category_values(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            add_category(p.id, 'language', 'python')
+            add_category(p.id, 'language', 'javascript')
+            add_category(p.id, 'framework', 'django')
+            
+            values = get_category_values('language')
+            self.assertEqual(set(values), {'python', 'javascript'})
+            
+            values = get_category_values('framework')
+            self.assertEqual(values, ['django'])
+
+    def test_category_filtering(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p1 = create_project('Python Django', tmpdir + '/1')
+            p2 = create_project('Python Flask', tmpdir + '/2')
+            p3 = create_project('JS React', tmpdir + '/3')
+            
+            add_category(p1.id, 'language', 'python')
+            add_category(p1.id, 'framework', 'django')
+            add_category(p2.id, 'language', 'python')
+            add_category(p2.id, 'framework', 'flask')
+            add_category(p3.id, 'language', 'javascript')
+            add_category(p3.id, 'framework', 'react')
+            
+            # Filter by single key-value
+            projects = get_projects(category_filter={'language': ['python']})
+            self.assertEqual(len(projects), 2)
+            
+            # Filter by multiple values for same key (OR)
+            projects = get_projects(category_filter={'framework': ['django', 'flask']})
+            self.assertEqual(len(projects), 2)
+            
+            # Filter by multiple keys (AND)
+            projects = get_projects(category_filter={
+                'language': ['python'],
+                'framework': ['django']
+            })
+            self.assertEqual(len(projects), 1)
+            self.assertEqual(projects[0].name, 'Python Django')
+
+
+class TestRecentProjects(unittest.TestCase):
+    """Test recent projects tracking."""
+
+    def setUp(self):
+        conn = get_conn()
+        conn.execute('DELETE FROM recent_projects')
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+
+    def test_record_open(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Recent', tmpdir)
+            record_open(p.id)
+            recent = get_recent_projects(limit=5)
+            self.assertTrue(any(r.id == p.id for r in recent))
+
+    def test_multiple_opens(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p1 = create_project('P1', tmpdir + '/1')
+            p2 = create_project('P2', tmpdir + '/2')
+            
+            record_open(p1.id)
+            record_open(p2.id)
+            record_open(p1.id)  # p1 opened again
+            
+            recent = get_recent_projects(limit=5)
+            self.assertEqual(recent[0].id, p1.id)  # Most recent first
+
+
+class TestStats(unittest.TestCase):
+    """Test statistics."""
+
+    def setUp(self):
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+
+    def test_get_stats(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p1 = create_project('P1', tmpdir + '/1')
+            p2 = create_project('P2', tmpdir + '/2')
+            p3 = create_project('P3', tmpdir + '/3')
+            
+            update_project(p1.id, is_pinned=True)
+            delete_project(p3.id, hard=False)  # archive
+            
+            add_category(p1.id, 'language', 'python')
+            add_category(p2.id, 'framework', 'django')
+            
+            stats = get_stats()
+            self.assertEqual(stats['total_projects'], 2)
+            self.assertEqual(stats['archived_projects'], 1)
+            self.assertEqual(stats['pinned_projects'], 1)
+            self.assertEqual(stats['total_categories'], 2)
+            self.assertEqual(stats['category_keys'], 2)
+
+
+class TestFTS(unittest.TestCase):
+    """Test full-text search."""
+
+    def setUp(self):
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+
+    def test_fts_on_create(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Searchable Project', tmpdir, description='Searchable description')
+            projects = get_projects(search='Searchable')
+            matching = [pr for pr in projects if pr.id == p.id]
+            self.assertEqual(len(matching), 1)
+
+    def test_fts_on_update(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Old Name', tmpdir)
+            p = update_project(p.id, name='New Name')
+            
+            projects = get_projects(search='New Name')
+            matching = [pr for pr in projects if pr.id == p.id]
+            self.assertEqual(len(matching), 1)
+
+    def test_fts_on_delete(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('To Delete', tmpdir)
+            delete_project(p.id, hard=True)
+            
+            projects = get_projects(search='To Delete')
+            matching = [pr for pr in projects if pr.id == p.id]
+            self.assertEqual(len(matching), 0)
+
+
+
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

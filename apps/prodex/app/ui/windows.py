@@ -1,4 +1,4 @@
-"""Prodex Main Window - Primary application window."""
+"""Prodex Main Window - Simplified with dynamic categories."""
 
 from __future__ import annotations
 import tkinter as tk
@@ -10,16 +10,17 @@ from typing import Optional, Callable
 
 from config import CONFIG
 from app.db import (
-    get_groups, get_group_tree, get_tags, get_projects, get_recent_projects,
+    get_all_categories, get_category_keys, get_category_values,
+    get_projects, get_recent_projects,
     create_project, update_project, delete_project, record_open,
-    create_group, update_group, delete_group,
-    create_tag, get_or_create_tag, set_tags, get_project_tags,
-    get_stats, Group, Tag, Project
+    update_project_categories, add_category, remove_category,
+    get_stats, Project
 )
 from app.ui.theme import setup_theme, get_colors, get_icon, Spacing, Typography, ICONS, detect_system_theme
+from app.ui.color import category_colors
 from app.ui.components import (
-    SearchEntry, TagChip, ProjectRow, GroupTreeItem, EmptyState,
-    ProjectDialog, TagDialog, GroupDialog, ContextMenu, ToolTip, Card
+    SearchEntry, CategoryInput, CategoryChip, ProjectRow, EmptyState,
+    ProjectDialog, CategoryDialog, ContextMenu, ToolTip
 )
 
 
@@ -34,16 +35,10 @@ class ProdexApp:
         self._center_window()
         
         # State
-        self.current_group_id: Optional[int] = None
-        self.current_tag_ids: list[int] = []
-        self.current_flag_ids: list[int] = []
         self.search_query = ""
         self.projects: list[Project] = []
         self.selected_project: Optional[Project] = None
-        self.groups: list[Group] = []
-        self.tags: list[Tag] = []
-        self.filtered_tags: list[Tag] = []
-        self.filtered_flags: list[Tag] = []
+        self.category_filter: dict = {}  # key -> list of values
         
         # Setup theme
         self.style = setup_theme(root)
@@ -75,9 +70,9 @@ class ProdexApp:
         file_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label="File", menu=file_menu)
         file_menu.add_command(label="New Project", accelerator="Cmd+N", command=self._new_project)
-        file_menu.add_command(label="New Group", accelerator="Cmd+Shift+N", command=self._new_group)
-        file_menu.add_separator()
         file_menu.add_command(label="Import Folder...", command=self._import_folder)
+        file_menu.add_separator()
+        file_menu.add_command(label="Manage Categories...", command=self._manage_categories)
         file_menu.add_separator()
         file_menu.add_command(label="Preferences...", accelerator="Cmd+,", command=self._show_preferences)
         file_menu.add_separator()
@@ -139,148 +134,36 @@ class ProdexApp:
         self._build_status_bar()
     
     def _build_sidebar(self):
-        """Build sidebar with groups, tags, filters."""
-        # Header
-        header = ttk.Frame(self.sidebar)
-        header.pack(fill=tk.X, padx=Spacing.md, pady=Spacing.md)
-        
-        ttk.Label(header, text="Prodex", style="Title.TLabel").pack(side=tk.LEFT)
-        
-        # Search
+        """Build simplified sidebar with search and category filters."""
+        # Search (no header)
         self.search_entry = SearchEntry(self.sidebar, placeholder="Search projects...",
                                        on_change=self._on_search_change)
-        self.search_entry.pack(fill=tk.X, padx=Spacing.md, pady=(0, Spacing.md))
+        self.search_entry.pack(fill=tk.X, padx=Spacing.md, pady=Spacing.md)
         
-        # Notebook for sections
-        self.sidebar_notebook = ttk.Notebook(self.sidebar)
-        self.sidebar_notebook.pack(fill=tk.BOTH, expand=True, padx=Spacing.sm, pady=(0, Spacing.sm))
+        # Category Filters
+        filter_frame = ttk.Frame(self.sidebar)
+        filter_frame.pack(fill=tk.BOTH, expand=True, padx=Spacing.md, pady=(0, Spacing.md))
         
-        # --- Groups Tab ---
-        self.groups_frame = ttk.Frame(self.sidebar_notebook)
-        self.sidebar_notebook.add(self.groups_frame, text="Groups")
-        self._build_groups_tree()
+        ttk.Label(filter_frame, text="Categories", style="Title.TLabel").pack(anchor=tk.W, pady=(0, Spacing.sm))
         
-        # --- Tags Tab ---
-        self.tags_frame = ttk.Frame(self.sidebar_notebook)
-        self.sidebar_notebook.add(self.tags_frame, text="Tags")
-        self._build_tags_list()
+        # Category filter input
+        self.filter_input = CategoryInput(
+            filter_frame,
+            get_keys=lambda: get_category_keys(),
+            get_values=lambda k: get_category_values(k),
+            on_change=self._on_filter_change
+        )
+        self.filter_input.pack(fill=tk.X, pady=(0, Spacing.md))
         
-        # --- Filters Tab ---
-        self.filters_frame = ttk.Frame(self.sidebar_notebook)
-        self.sidebar_notebook.add(self.filters_frame, text="Filters")
-        self._build_filters()
-    
-    def _build_groups_tree(self):
-        """Build hierarchical groups tree."""
-        # Toolbar
-        toolbar = ttk.Frame(self.groups_frame)
-        toolbar.pack(fill=tk.X, padx=Spacing.sm, pady=Spacing.sm)
+        # Active filters display
+        self.active_filters_frame = ttk.Frame(filter_frame)
+        self.active_filters_frame.pack(fill=tk.X)
         
-        ttk.Button(toolbar, text=get_icon("plus"), style="Ghost.TButton", width=3,
-                  command=self._new_group).pack(side=tk.LEFT)
-        ttk.Button(toolbar, text=get_icon("edit"), style="Ghost.TButton", width=3,
-                  command=self._edit_selected_group).pack(side=tk.LEFT)
-        ttk.Button(toolbar, text=get_icon("delete"), style="Ghost.TButton", width=3,
-                  command=self._delete_selected_group).pack(side=tk.LEFT)
-        
-        # Tree container with scroll
-        tree_container = ttk.Frame(self.groups_frame)
-        tree_container.pack(fill=tk.BOTH, expand=True, padx=Spacing.sm, pady=(0, Spacing.sm))
-        
-        self.groups_canvas = tk.Canvas(tree_container, highlightthickness=0, bg=self.colors["bg_primary"])
-        self.groups_scrollbar = ttk.Scrollbar(tree_container, orient=tk.VERTICAL, command=self.groups_canvas.yview)
-        self.groups_inner = ttk.Frame(self.groups_canvas)
-        
-        self.groups_inner.bind("<Configure>", lambda e: self.groups_canvas.configure(scrollregion=self.groups_canvas.bbox("all")))
-        self.groups_canvas.create_window((0, 0), window=self.groups_inner, anchor=tk.NW)
-        self.groups_canvas.configure(yscrollcommand=self.groups_scrollbar.set)
-        
-        self.groups_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self.groups_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        
-        # Mouse wheel scrolling
-        self.groups_canvas.bind("<Enter>", lambda e: self.groups_canvas.bind_all("<MouseWheel>", self._on_groups_scroll))
-        self.groups_canvas.bind("<Leave>", lambda e: self.groups_canvas.unbind_all("<MouseWheel>"))
-    
-    def _on_groups_scroll(self, event):
-        self.groups_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-    
-    def _build_tags_list(self):
-        """Build tags list with tag/flag separation."""
-        # Tag filter
-        filter_frame = ttk.Frame(self.tags_frame)
-        filter_frame.pack(fill=tk.X, padx=Spacing.sm, pady=Spacing.sm)
-        
-        self.tag_filter_var = tk.StringVar(value="all")
-        ttk.Radiobutton(filter_frame, text="All", variable=self.tag_filter_var, value="all",
-                       command=self._refresh_tags_list).pack(side=tk.LEFT)
-        ttk.Radiobutton(filter_frame, text="Tags", variable=self.tag_filter_var, value="tag",
-                       command=self._refresh_tags_list).pack(side=tk.LEFT, padx=Spacing.md)
-        ttk.Radiobutton(filter_frame, text="Flags", variable=self.tag_filter_var, value="flag",
-                       command=self._refresh_tags_list).pack(side=tk.LEFT)
-        
-        # New tag button
-        ttk.Button(self.tags_frame, text=f"{get_icon('plus')} New Tag",
-                  command=self._new_tag).pack(fill=tk.X, padx=Spacing.sm, pady=(0, Spacing.sm))
-        
-        # Tags container
-        self.tags_canvas = tk.Canvas(self.tags_frame, highlightthickness=0, bg=self.colors["bg_primary"])
-        self.tags_scrollbar = ttk.Scrollbar(self.tags_frame, orient=tk.VERTICAL, command=self.tags_canvas.yview)
-        self.tags_inner = ttk.Frame(self.tags_canvas)
-        
-        self.tags_inner.bind("<Configure>", lambda e: self.tags_canvas.configure(scrollregion=self.tags_canvas.bbox("all")))
-        self.tags_canvas.create_window((0, 0), window=self.tags_inner, anchor=tk.NW)
-        self.tags_canvas.configure(yscrollcommand=self.tags_scrollbar.set)
-        
-        self.tags_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=Spacing.sm)
-        self.tags_scrollbar.pack(side=tk.RIGHT, fill=tk.Y, pady=Spacing.sm)
-        
-        self.tags_canvas.bind("<Enter>", lambda e: self.tags_canvas.bind_all("<MouseWheel>", self._on_tags_scroll))
-        self.tags_canvas.bind("<Leave>", lambda e: self.tags_canvas.unbind_all("<MouseWheel>"))
-    
-    def _on_tags_scroll(self, event):
-        self.tags_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-    
-    def _build_filters(self):
-        """Build quick filters panel."""
-        ttk.Label(self.filters_frame, text="Quick Filters", style="Title.TLabel").pack(
-            anchor=tk.W, padx=Spacing.md, pady=Spacing.md)
-        
-        # Pinned
-        self.pinned_var = tk.BooleanVar()
-        ttk.Checkbutton(self.filters_frame, text=f"{get_icon('pin')} Pinned Only",
-                       variable=self.pinned_var, command=self._apply_filters).pack(
-            anchor=tk.W, padx=Spacing.md, pady=Spacing.xs)
-        
-        # Archived
-        self.archived_var = tk.BooleanVar()
-        ttk.Checkbutton(self.filters_frame, text=f"{get_icon('archive')} Show Archived",
-                       variable=self.archived_var, command=self._apply_filters).pack(
-            anchor=tk.W, padx=Spacing.md, pady=Spacing.xs)
-        
-        ttk.Separator(self.filters_frame).pack(fill=tk.X, padx=Spacing.md, pady=Spacing.md)
-        
-        # Sort options
-        ttk.Label(self.filters_frame, text="Sort By", style="Title.TLabel").pack(
-            anchor=tk.W, padx=Spacing.md, pady=Spacing.md)
-        
-        self.sort_var = tk.StringVar(value="recent")
-        sorts = [
-            ("Recent", "recent"),
-            ("Name (A-Z)", "name_asc"),
-            ("Name (Z-A)", "name_desc"),
-            ("Group", "group"),
-        ]
-        for label, value in sorts:
-            ttk.Radiobutton(self.filters_frame, text=label, variable=self.sort_var, value=value,
-                           command=self._apply_filters).pack(anchor=tk.W, padx=Spacing.md, pady=Spacing.xs)
-        
-        ttk.Separator(self.filters_frame).pack(fill=tk.X, padx=Spacing.md, pady=Spacing.md)
-        
-        # Clear filters
-        ttk.Button(self.filters_frame, text=f"{get_icon('close')} Clear All Filters",
-                  style="Ghost.TButton", command=self._clear_filters).pack(
-            fill=tk.X, padx=Spacing.md, pady=Spacing.md)
+        # Quick stats
+        ttk.Separator(filter_frame).pack(fill=tk.X, pady=Spacing.md)
+        self.stats_label = ttk.Label(filter_frame, text="", style="Caption.TLabel")
+        self.stats_label.pack(anchor=tk.W)
+        self._update_sidebar_stats()
     
     def _build_content(self):
         """Build main content area."""
@@ -293,13 +176,6 @@ class ProdexApp:
         
         ttk.Button(toolbar, text=f"{get_icon('folder')} Add Folder",
                   command=self._import_folder).pack(side=tk.LEFT, padx=Spacing.sm)
-        
-        # View mode
-        self.view_mode = tk.StringVar(value="list")
-        ttk.Radiobutton(toolbar, text=get_icon("list"), variable=self.view_mode, value="list",
-                       style="Ghost.TButton", command=self._refresh_projects).pack(side=tk.RIGHT)
-        ttk.Radiobutton(toolbar, text=get_icon("grid"), variable=self.view_mode, value="grid",
-                       style="Ghost.TButton", command=self._refresh_projects).pack(side=tk.RIGHT)
         
         # Project list container
         self.list_container = ttk.Frame(self.content)
@@ -349,7 +225,6 @@ class ProdexApp:
         self.root.bind(f"<{mod}-o>", lambda e: self._open_in_editor())
         self.root.bind(f"<{mod}-t>", lambda e: self._open_in_terminal())
         self.root.bind(f"<{mod}-p>", lambda e: self._toggle_pin())
-        self.root.bind(f"<{mod}-Shift-N>", lambda e: self._new_group())
         self.root.bind(f"<{mod}-Shift-F>", lambda e: self._clear_filters())
         self.root.bind(f"<{mod}-backslash>", lambda e: self._toggle_sidebar())
         self.root.bind("<Escape>", lambda e: self._clear_selection())
@@ -363,133 +238,23 @@ class ProdexApp:
     
     def _refresh_all(self):
         """Refresh all data from database."""
-        self._refresh_groups()
-        self._refresh_tags()
+        self._refresh_categories()
         self._refresh_projects()
         self._update_status()
     
-    def _refresh_groups(self):
-        """Refresh groups tree."""
-        # Clear
-        for widget in self.groups_inner.winfo_children():
-            widget.destroy()
-        
-        # Load
-        self.groups = get_group_tree()
-        
-        def add_group_items(groups: list[Group], level: int = 0):
-            for group in groups:
-                item = GroupTreeItem(self.groups_inner, group, level=level,
-                                    on_click=self._on_group_click,
-                                    on_expand=self._on_group_expand,
-                                    is_expanded=group.id in getattr(self, '_expanded_groups', set()))
-                item.pack(fill=tk.X, pady=1)
-                if group.children and group.id in getattr(self, '_expanded_groups', set()):
-                    add_group_items(group.children, level + 1)
-        
-        if not hasattr(self, '_expanded_groups'):
-            self._expanded_groups = set()
-            # Auto-expand first level
-            for g in self.groups:
-                self._expanded_groups.add(g.id)
-        
-        add_group_items(self.groups)
-        
-        # Highlight current group
-        self._highlight_current_group()
+    def _refresh_categories(self):
+        """Refresh category filter input."""
+        self.filter_input.get_keys = lambda: get_category_keys()
+        self.filter_input.get_values = lambda k: get_category_values(k)
+        self._update_active_filters_display()
+        self._update_sidebar_stats()
     
-    def _highlight_current_group(self):
-        """Highlight the currently selected group."""
-        for widget in self.groups_inner.winfo_children():
-            self._highlight_widget(widget)
-    
-    def _highlight_widget(self, widget):
-        """Recursively highlight widget if it matches current group."""
-        if isinstance(widget, GroupTreeItem):
-            if widget.group.id == self.current_group_id:
-                widget.configure(style="Card.TFrame")
-            else:
-                widget.configure(style="TFrame")
-        for child in widget.winfo_children():
-            self._highlight_widget(child)
-    
-    def _refresh_tags(self):
-        """Refresh tags list."""
-        self.tags = get_tags()
-        self._refresh_tags_list()
-    
-    def _refresh_tags_list(self):
-        """Refresh tags list display."""
-        for widget in self.tags_inner.winfo_children():
-            widget.destroy()
-        
-        filter_val = self.tag_filter_var.get()
-        filtered = self.tags
-        if filter_val != "all":
-            filtered = [t for t in self.tags if t.category == filter_val]
-        
-        # Separate tags and flags
-        tag_items = [t for t in filtered if t.category == "tag"]
-        flag_items = [t for t in filtered if t.category == "flag"]
-        
-        if flag_items:
-            ttk.Label(self.tags_inner, text="Flags", style="Subtitle.TLabel").pack(
-                anchor=tk.W, padx=Spacing.sm, pady=(Spacing.sm, Spacing.xs))
-            for tag in flag_items:
-                self._create_tag_item(tag).pack(fill=tk.X, padx=Spacing.sm, pady=1)
-        
-        if tag_items:
-            if flag_items:
-                ttk.Separator(self.tags_inner).pack(fill=tk.X, padx=Spacing.sm, pady=Spacing.sm)
-            ttk.Label(self.tags_inner, text="Tags", style="Subtitle.TLabel").pack(
-                anchor=tk.W, padx=Spacing.sm, pady=(Spacing.sm, Spacing.xs))
-            for tag in tag_items:
-                self._create_tag_item(tag).pack(fill=tk.X, padx=Spacing.sm, pady=1)
-    
-    def _create_tag_item(self, tag: Tag) -> ttk.Frame:
-        """Create a tag item widget."""
-        frame = ttk.Frame(self.tags_inner, style="TFrame", cursor="hand2")
-        
-        is_selected = tag.id in self.current_tag_ids or tag.id in self.current_flag_ids
-        if is_selected:
-            frame.configure(style="Card.TFrame")
-        
-        # Color indicator
-        color_indicator = tk.Frame(frame, width=12, height=12, bg=tag.color)
-        color_indicator.pack(side=tk.LEFT, padx=(Spacing.md, Spacing.sm), pady=Spacing.sm)
-        color_indicator.pack_propagate(False)
-        
-        # Name
-        name_lbl = ttk.Label(frame, text=tag.name, style="TLabel")
-        name_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, pady=Spacing.sm)
-        
-        # Count
-        if tag.project_count > 0:
-            count_lbl = ttk.Label(frame, text=str(tag.project_count), style="Caption.TLabel")
-            count_lbl.pack(side=tk.RIGHT, padx=Spacing.md, pady=Spacing.sm)
-        
-        # Click handler
-        def on_click(e, t=tag):
-            if t.category == "flag":
-                if t.id in self.current_flag_ids:
-                    self.current_flag_ids.remove(t.id)
-                else:
-                    self.current_flag_ids.append(t.id)
-            else:
-                if t.id in self.current_tag_ids:
-                    self.current_tag_ids.remove(t.id)
-                else:
-                    self.current_tag_ids.append(t.id)
-            self._refresh_tags_list()
-            self._apply_filters()
-        
-        for w in [frame, name_lbl]:
-            w.bind("<Button-1>", on_click)
-        
-        # Right-click context menu
-        frame.bind("<Button-3>", lambda e, t=tag: self._show_tag_context_menu(t, e.x_root, e.y_root))
-        
-        return frame
+    def _update_sidebar_stats(self):
+        """Update stats in sidebar."""
+        stats = get_stats()
+        self.stats_label.configure(
+            text=f"{stats['total_projects']} projects  |  {stats['category_keys']} keys  |  {stats['total_categories']} values"
+        )
     
     def _refresh_projects(self):
         """Refresh project list."""
@@ -500,24 +265,11 @@ class ProdexApp:
         
         # Get projects
         self.projects = get_projects(
-            group_id=self.current_group_id,
-            tag_ids=self.current_tag_ids,
-            flag_ids=self.current_flag_ids,
+            category_filter=self.category_filter,
             search=self.search_query,
-            include_archived=self.archived_var.get(),
-            pinned_only=self.pinned_var.get(),
+            include_archived=False,
             limit=500
         )
-        
-        # Apply sorting
-        sort = self.sort_var.get()
-        if sort == "name_asc":
-            self.projects.sort(key=lambda p: p.name.lower())
-        elif sort == "name_desc":
-            self.projects.sort(key=lambda p: p.name.lower(), reverse=True)
-        elif sort == "group":
-            self.projects.sort(key=lambda p: (p.group_name or "", p.name.lower()))
-        # Default: recent (already sorted by DB)
         
         if not self.projects:
             self.empty_state.pack(fill=tk.BOTH, expand=True)
@@ -532,24 +284,52 @@ class ProdexApp:
         
         self._update_status()
     
+    def _update_active_filters_display(self):
+        """Update active filters display in sidebar."""
+        for widget in self.active_filters_frame.winfo_children():
+            widget.destroy()
+        
+        if not self.category_filter:
+            return
+        
+        ttk.Label(self.active_filters_frame, text="Active Filters", style="Subtitle.TLabel").pack(anchor=tk.W, pady=(Spacing.md, Spacing.xs))
+        
+        for key, values in self.category_filter.items():
+            for value in values:
+                frame = ttk.Frame(self.active_filters_frame)
+                frame.pack(fill=tk.X, pady=1)
+                
+                # Use color utility for consistent colors
+                fg_color, bg_color = category_colors(key)
+                
+                lbl = ttk.Label(frame, text=f"{key}:{value}",
+                              foreground=fg_color,
+                              background=bg_color,
+                              font=(Typography.get_font_family(), Typography.get_sizes()["caption"], "bold"),
+                              padding=(Spacing.sm, Spacing.xs),
+                              cursor="hand2")
+                lbl.pack(side=tk.LEFT)
+                lbl.bind("<Button-1>", lambda e, k=key, v=value: self._remove_filter(k, v))
+                
+                btn = ttk.Button(frame, text=get_icon("close"), style="Ghost.TButton",
+                                width=2, command=lambda k=key, v=value: self._remove_filter(k, v))
+                btn.pack(side=tk.LEFT)
+        
+        # Clear all button
+        ttk.Button(self.active_filters_frame, text=f"{get_icon('close')} Clear All",
+                  style="Ghost.TButton", command=self._clear_filters).pack(fill=tk.X, pady=Spacing.md)
+    
     def _update_status(self):
         """Update status bar."""
         stats = get_stats()
         self.stats_label.configure(
-            text=f"{stats['total_projects']} projects  |  {stats['total_groups']} groups  |  {stats['total_tags']} tags"
+            text=f"{stats['total_projects']} projects  |  {stats['category_keys']} keys  |  {stats['total_categories']} values"
         )
         
         filter_parts = []
-        if self.current_group_id:
-            group = next((g for g in self.groups if g.id == self.current_group_id), None)
-            if group:
-                filter_parts.append(f"Group: {group.name}")
-        if self.current_tag_ids:
-            tag_names = [t.name for t in self.tags if t.id in self.current_tag_ids]
-            filter_parts.append(f"Tags: {', '.join(tag_names)}")
-        if self.current_flag_ids:
-            flag_names = [t.name for t in self.tags if t.id in self.current_flag_ids]
-            filter_parts.append(f"Flags: {', '.join(flag_names)}")
+        if self.category_filter:
+            for key, values in self.category_filter.items():
+                filter_parts.append(f"{key}: {', '.join(values)}")
         if self.search_query:
             filter_parts.append(f"Search: {self.search_query}")
         
@@ -568,30 +348,38 @@ class ProdexApp:
         self.search_entry.focus_set()
         self.search_entry.select_range(0, tk.END)
     
-    def _on_group_click(self, group: Group):
-        if self.current_group_id == group.id:
-            self.current_group_id = None
-        else:
-            self.current_group_id = group.id
-        self._refresh_groups()
+    def _on_filter_change(self, categories: list[str]):
+        """Handle category filter changes from input."""
+        self.category_filter = {}
+        for cat in categories:
+            if ':' in cat:
+                key, value = cat.split(':', 1)
+                if key not in self.category_filter:
+                    self.category_filter[key] = []
+                self.category_filter[key].append(value)
+        self._update_active_filters_display()
         self._refresh_projects()
     
-    def _on_group_expand(self, group: Group):
-        if group.id in self._expanded_groups:
-            self._expanded_groups.remove(group.id)
-        else:
-            self._expanded_groups.add(group.id)
-        self._refresh_groups()
+    def _remove_filter(self, key: str, value: str):
+        """Remove a single filter value."""
+        if key in self.category_filter:
+            self.category_filter[key] = [v for v in self.category_filter[key] if v != value]
+            if not self.category_filter[key]:
+                del self.category_filter[key]
+            self._update_active_filters_display()
+            self._refresh_projects()
+            # Also update filter input
+            self.filter_input.set_categories(
+                [f"{k}:{v}" for k, vs in self.category_filter.items() for v in vs]
+            )
     
-    def _on_project_click(self, project: Project):
-        self.selected_project = project
-        # Highlight selected row
-        for widget in self.projects_inner.winfo_children():
-            if isinstance(widget, ProjectRow):
-                if widget.project.id == project.id:
-                    widget.configure(style="Card.TFrame")
-                else:
-                    widget.configure(style="TFrame")
+    def _clear_filters(self):
+        self.category_filter = {}
+        self.search_query = ""
+        self.search_entry.set_value("")
+        self.filter_input.set_categories([])
+        self._update_active_filters_display()
+        self._refresh_projects()
     
     def _clear_selection(self):
         self.selected_project = None
@@ -608,36 +396,38 @@ class ProdexApp:
         else:
             idx = 0 if direction > 0 else len(self.projects) - 1
         self._on_project_click(self.projects[idx])
-        # Scroll to visible
         self.projects_canvas.yview_moveto(idx / max(1, len(self.projects)))
     
     def _activate_selected(self):
         if self.selected_project:
             self._open_in_editor(self.selected_project)
     
-    def _apply_filters(self):
-        self._refresh_projects()
-    
-    def _clear_filters(self):
-        self.current_group_id = None
-        self.current_tag_ids = []
-        self.current_flag_ids = []
-        self.search_query = ""
-        self.search_entry.set_value("")
-        self.pinned_var.set(False)
-        self.archived_var.set(False)
-        self.sort_var.set("recent")
-        self._refresh_groups()
-        self._refresh_tags_list()
-        self._refresh_projects()
+    def _on_project_click(self, project: Project):
+        self.selected_project = project
+        for widget in self.projects_inner.winfo_children():
+            if isinstance(widget, ProjectRow):
+                if widget.project.id == project.id:
+                    widget.configure(style="Card.TFrame")
+                else:
+                    widget.configure(style="TFrame")
     
     # ==================== Actions ====================
     
     def _new_project(self):
-        dialog = ProjectDialog(self.root, groups=self.groups)
+        all_keys = get_category_keys()
+        all_values = {}
+        for key in all_keys:
+            all_values[key] = get_category_values(key)
+        
+        dialog = ProjectDialog(self.root, all_keys=all_keys, all_values=all_values)
         self.root.wait_window(dialog)
         if dialog.result:
-            project = create_project(**dialog.result)
+            project = create_project(
+                name=dialog.result["name"],
+                path=dialog.result["path"],
+                description=dialog.result["description"],
+                categories=dialog.result["categories"]
+            )
             self._refresh_all()
             self._on_project_click(project)
     
@@ -646,23 +436,18 @@ class ProdexApp:
         if not path:
             return
         
-        # Scan for project folders (folders with .git, package.json, etc.)
         project_indicators = ['.git', 'package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod', 'pom.xml', 'build.gradle', '.sln']
         
         projects_found = []
         for item in Path(path).iterdir():
             if item.is_dir() and not item.name.startswith('.'):
                 has_indicator = any((item / ind).exists() for ind in project_indicators)
-                if has_indicator or True:  # Import all folders for now
+                if has_indicator or True:
                     projects_found.append(item)
         
         if not projects_found:
             messagebox.showinfo("No Projects", "No project folders found in selected directory.")
             return
-        
-        # Show selection dialog
-        from tkinter import simpledialog
-        selected = []
         
         class ImportDialog(tk.Toplevel):
             def __init__(self, parent, folders):
@@ -717,193 +502,18 @@ class ProdexApp:
         self.root.wait_window(dialog)
         
         if dialog.selected:
-            group_id = self.current_group_id
             for folder in dialog.selected:
                 try:
-                    create_project(name=folder.name, path=str(folder), group_id=group_id)
+                    create_project(name=folder.name, path=str(folder))
                 except Exception as e:
                     print(f"Failed to import {folder}: {e}")
             self._refresh_all()
     
-    def _new_group(self):
-        dialog = GroupDialog(self.root, groups=self.groups)
+    def _manage_categories(self):
+        all_cats = get_all_categories()
+        dialog = CategoryDialog(self.root, all_cats)
         self.root.wait_window(dialog)
-        if dialog.result:
-            create_group(**dialog.result)
-            self._refresh_groups()
-    
-    def _edit_selected_group(self):
-        if self.current_group_id:
-            group = next((g for g in self.groups if g.id == self.current_group_id), None)
-            if group:
-                dialog = GroupDialog(self.root, group=group, groups=self.groups)
-                self.root.wait_window(dialog)
-                if dialog.result:
-                    update_group(group.id, **dialog.result)
-                    self._refresh_groups()
-    
-    def _delete_selected_group(self):
-        if self.current_group_id:
-            if messagebox.askyesno("Delete Group", "Delete this group? Projects will be moved to Inbox."):
-                delete_group(self.current_group_id, reassign_to=1)  # Inbox
-                self.current_group_id = None
-                self._refresh_all()
-    
-    def _new_tag(self):
-        dialog = TagDialog(self.root)
-        self.root.wait_window(dialog)
-        if dialog.result:
-            create_tag(**dialog.result)
-            self._refresh_tags()
-    
-    def _show_tag_context_menu(self, tag: Tag, x: int, y: int):
-        menu = ContextMenu(self.root, [
-            {"label": f"Edit {tag.name}", "command": lambda: self._edit_tag(tag)},
-            {"label": f"Delete {tag.name}", "command": lambda: self._delete_tag(tag)},
-            {"separator": True},
-            {"label": "Filter by this tag", "command": lambda: self._filter_by_tag(tag)},
-        ])
-        menu.show(x, y)
-    
-    def _edit_tag(self, tag: Tag):
-        dialog = TagDialog(self.root, tag=tag)
-        self.root.wait_window(dialog)
-        if dialog.result:
-            from app.db import update_tag
-            update_tag(tag.id, **dialog.result)
-            self._refresh_tags()
-        
-    def _delete_tag(self, tag: Tag):
-        if messagebox.askyesno("Delete Tag", f"Delete tag '{tag.name}'?"):
-            from app.db import delete_tag
-            delete_tag(tag.id)
-            if tag.id in self.current_tag_ids:
-                self.current_tag_ids.remove(tag.id)
-            if tag.id in self.current_flag_ids:
-                self.current_flag_ids.remove(tag.id)
-            self._refresh_tags()
-            self._refresh_projects()
-    
-    def _filter_by_tag(self, tag: Tag):
-        if tag.category == "flag":
-            self.current_flag_ids = [tag.id] if tag.id not in self.current_flag_ids else []
-        else:
-            self.current_tag_ids = [tag.id] if tag.id not in self.current_tag_ids else []
-        self._refresh_tags_list()
-        self._refresh_projects()
-    
-    def _show_project_context_menu(self, project: Project, x: int, y: int):
-        menu = ContextMenu(self.root, [
-            {"label": f"Open in Editor", "command": lambda: self._open_in_editor(project)},
-            {"label": f"Open in Terminal", "command": lambda: self._open_in_terminal(project)},
-            {"label": f"Open in Sublime Merge", "command": lambda: self._open_in_sublime_merge(project)},
-            {"separator": True},
-            {"label": f"{'Unpin' if project.is_pinned else 'Pin'} Project", "command": lambda: self._toggle_pin(project)},
-            {"label": "Archive", "command": lambda: self._archive_project(project)},
-            {"label": "Delete", "command": lambda: self._delete_project(project)},
-            {"separator": True},
-            {"label": "Edit Tags...", "command": lambda: self._edit_project_tags(project)},
-            {"label": "Move to Group...", "command": lambda: self._move_project_to_group(project)},
-        ])
-        menu.show(x, y)
-    
-    def _edit_project_tags(self, project: Project):
-        # Simple tag editor dialog
-        class TagEditorDialog(tk.Toplevel):
-            def __init__(self, parent, project: Project, all_tags: list[Tag]):
-                super().__init__(parent)
-                self.title(f"Tags for {project.name}")
-                self.geometry("400x500")
-                self.transient(parent)
-                self.grab_set()
-                
-                self.project = project
-                self.all_tags = all_tags
-                self.current_tag_ids = [t.id for t in project.tags]
-                
-                ttk.Label(self, text="Select tags:", style="Title.TLabel").pack(padx=20, pady=10, anchor=tk.W)
-                
-                canvas = tk.Canvas(self, highlightthickness=0)
-                scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=canvas.yview)
-                inner = ttk.Frame(canvas)
-                
-                inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-                canvas.create_window((0, 0), window=inner, anchor=tk.NW)
-                canvas.configure(yscrollcommand=scrollbar.set)
-                
-                self.vars = {}
-                for tag in all_tags:
-                    var = tk.BooleanVar(value=tag.id in self.current_tag_ids)
-                    self.vars[tag.id] = var
-                    cb = ttk.Checkbutton(inner, text=f"{get_icon('flag' if tag.is_flag else 'tag')} {tag.name}",
-                                       variable=var)
-                    cb.pack(anchor=tk.W, padx=20, pady=2)
-                
-                canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(20, 0), pady=10)
-                scrollbar.pack(side=tk.RIGHT, fill=tk.Y, pady=10, padx=(0, 20))
-                
-                btn_frame = ttk.Frame(self)
-                btn_frame.pack(fill=tk.X, padx=20, pady=10)
-                ttk.Button(btn_frame, text="Cancel", command=self.cancel).pack(side=tk.RIGHT)
-                ttk.Button(btn_frame, text="Save", style="Accent.TButton", command=self.ok).pack(side=tk.RIGHT, padx=10)
-            
-            def ok(self):
-                self.current_tag_ids = [tid for tid, var in self.vars.items() if var.get()]
-                self.grab_release()
-                self.destroy()
-            
-            def cancel(self):
-                self.grab_release()
-                self.destroy()
-        
-        dialog = TagEditorDialog(self.root, project, self.tags)
-        self.root.wait_window(dialog)
-        if hasattr(dialog, 'current_tag_ids'):
-            set_tags(project.id, dialog.current_tag_ids)
-            self._refresh_all()
-    
-    def _move_project_to_group(self, project: Project):
-        from tkinter import simpledialog
-        group_names = ["Inbox"] + [g.name for g in self.groups if g.id != project.group_id]
-        # Simple combobox dialog
-        class MoveDialog(tk.Toplevel):
-            def __init__(self, parent, groups):
-                super().__init__(parent)
-                self.title("Move to Group")
-                self.geometry("300x150")
-                self.transient(parent)
-                self.grab_set()
-                
-                self.groups = groups
-                self.result = None
-                
-                ttk.Label(self, text="Select group:", style="Title.TLabel").pack(padx=20, pady=10, anchor=tk.W)
-                
-                self.combo = ttk.Combobox(self, values=[g.name for g in groups], state="readonly")
-                self.combo.pack(fill=tk.X, padx=20, pady=10)
-                self.combo.current(0)
-                
-                btn_frame = ttk.Frame(self)
-                btn_frame.pack(fill=tk.X, padx=20, pady=10)
-                ttk.Button(btn_frame, text="Cancel", command=self.cancel).pack(side=tk.RIGHT)
-                ttk.Button(btn_frame, text="Move", style="Accent.TButton", command=self.ok).pack(side=tk.RIGHT, padx=10)
-            
-            def ok(self):
-                idx = self.combo.current()
-                if idx >= 0:
-                    self.result = self.groups[idx].id
-                self.grab_release()
-                self.destroy()
-            
-            def cancel(self):
-                self.grab_release()
-                self.destroy()
-        
-        dialog = MoveDialog(self.root, self.groups)
-        self.root.wait_window(dialog)
-        if dialog.result:
-            update_project(project.id, group_id=dialog.result)
-            self._refresh_all()
+        self._refresh_categories()
     
     def _toggle_pin(self, project: Project = None):
         project = project or self.selected_project
@@ -932,7 +542,6 @@ class ProdexApp:
         
         record_open(project.id)
         
-        # Try Sublime Text first
         editor_path = CONFIG.sublime_text_path or self._find_sublime_text()
         if editor_path:
             try:
@@ -941,14 +550,12 @@ class ProdexApp:
             except Exception:
                 pass
         
-        # Try VS Code
         try:
             subprocess.Popen(["code", project.path])
             return
         except Exception:
             pass
         
-        # Fallback to system default
         try:
             if os.name == 'posix':
                 subprocess.Popen(["open", project.path] if __import__('platform').system() == 'Darwin' else ["xdg-open", project.path])
@@ -1040,7 +647,6 @@ class ProdexApp:
         from app.ui.theme import apply_theme
         apply_theme(self.root, theme)
         self.colors = get_colors(self.style)
-        # Refresh UI colors
         self._refresh_all()
     
     def _show_preferences(self):
@@ -1051,7 +657,6 @@ class ProdexApp:
 Keyboard Shortcuts:
 
 ⌘N / Ctrl+N        New Project
-⌘Shift+N / Ctrl+Shift+N  New Group
 ⌘F / Ctrl+F        Focus Search
 ⌘O / Ctrl+O        Open in Editor
 ⌘T / Ctrl+T        Open in Terminal
@@ -1077,6 +682,32 @@ Escape             Clear Selection
             "Database: SQLite\n\n"
             "© 2026 topkit"
         )
+    
+    def _show_project_context_menu(self, project: Project, x: int, y: int):
+        menu = ContextMenu(self.root, [
+            {"label": f"Open in Editor", "command": lambda: self._open_in_editor(project)},
+            {"label": f"Open in Terminal", "command": lambda: self._open_in_terminal(project)},
+            {"label": f"Open in Sublime Merge", "command": lambda: self._open_in_sublime_merge(project)},
+            {"separator": True},
+            {"label": f"{'Unpin' if project.is_pinned else 'Pin'} Project", "command": lambda: self._toggle_pin(project)},
+            {"label": "Archive", "command": lambda: self._archive_project(project)},
+            {"label": "Delete", "command": lambda: self._delete_project(project)},
+            {"separator": True},
+            {"label": "Edit Categories...", "command": lambda: self._edit_project_categories(project)},
+        ])
+        menu.show(x, y)
+    
+    def _edit_project_categories(self, project: Project):
+        all_keys = get_category_keys()
+        all_values = {}
+        for key in all_keys:
+            all_values[key] = get_category_values(key)
+        
+        dialog = ProjectDialog(self.root, project=project, all_keys=all_keys, all_values=all_values)
+        self.root.wait_window(dialog)
+        if dialog.result:
+            update_project_categories(project.id, dialog.result["categories"])
+            self._refresh_all()
 
 
 def main():
