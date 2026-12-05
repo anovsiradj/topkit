@@ -53,25 +53,23 @@ apps/prodex/
 ├── AGENTS.md
 ├── main.py              # Entry point
 ├── config.py            # Configuration
-├── database/
+├── app/
 │   ├── __init__.py
-│   ├── schema.py        # SQL schema
-│   ├── models.py        # Data models
-│   └── repository.py    # Data access layer
-├── ui/
-│   ├── __init__.py
-│   ├── theme.py         # Styling (ttk.Style)
-│   ├── components/      # Reusable UI components
-│   ├── windows/         # Main windows
-│   └── dialogs/         # Modal dialogs
-├── services/
-│   ├── __init__.py
-│   ├── search.py        # Search service
-│   ├── filter.py        # Filter service
-│   └── integration.py   # IDE/editor integration
-└── utils/
-    ├── __init__.py
-    └── helpers.py
+│   ├── db/              # Database layer
+│   │   ├── __init__.py  # Main DB operations (SSoT)
+│   │   ├── models.py    # Data models (dataclasses)
+│   │   ├── repository.py # Repository pattern (alternative)
+│   │   └── schema.py    # SQL schema reference
+│   ├── ui/              # UI layer
+│   │   ├── __init__.py
+│   │   ├── theme.py     # Apple HIG + Fluent 2 design system
+│   │   ├── components.py # Reusable UI components
+│   │   └── windows.py   # Main ProdexApp window
+│   └── tests/           # Test suite
+│       ├── __init__.py
+│       ├── conftest.py  # Pytest fixtures
+│       ├── pytest.ini   # Pytest config
+│       └── test_business_logic.py # Full-circle tests
 ```
 
 ## Database Schema
@@ -96,7 +94,8 @@ apps/prodex/
 python main.py
 
 # Run tests
-python -m pytest tests/
+python -m pytest app/tests/
+python -m app.tests.test_business_logic
 
 # Type check
 python -m mypy .

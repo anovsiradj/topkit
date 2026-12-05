@@ -6,8 +6,8 @@ from tkinter import ttk
 from typing import Callable, Optional, Literal
 from dataclasses import dataclass
 
-from ui.theme import get_colors, get_icon, Spacing, Typography, ICONS
-from database import Group, Tag, Project
+from app.ui.theme import get_colors, get_icon, Spacing, Typography, ICONS
+from app.db import Group, Tag, Project
 
 
 # ==================== Base Components ====================
@@ -205,7 +205,7 @@ class TagInput(ttk.Frame):
         query = self.entry.get().strip()
         if query:
             # Create or get tag
-            from database import get_or_create_tag
+            from app.db import get_or_create_tag
             tag = get_or_create_tag(query)
             self._select_tag(tag)
         return "break"

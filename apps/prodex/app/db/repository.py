@@ -8,8 +8,8 @@ from typing import Optional, Iterator, Any
 from dataclasses import dataclass
 
 from config import get_db_config
-from database.schema import SCHEMA_VERSION, MIGRATIONS, INITIAL_DATA_SQL
-from database.models import (
+from app.db.schema import SCHEMA_VERSION, MIGRATIONS, INITIAL_DATA_SQL
+from app.db.models import (
     Group, Tag, Project, ProjectMetadata, RecentProject,
     TagCategory, ProjectWithDetails, GroupWithCounts, TagWithCounts
 )

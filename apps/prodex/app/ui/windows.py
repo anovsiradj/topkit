@@ -9,15 +9,15 @@ from pathlib import Path
 from typing import Optional, Callable
 
 from config import CONFIG
-from database import (
+from app.db import (
     get_groups, get_group_tree, get_tags, get_projects, get_recent_projects,
     create_project, update_project, delete_project, record_open,
     create_group, update_group, delete_group,
     create_tag, get_or_create_tag, set_tags, get_project_tags,
     get_stats, Group, Tag, Project
 )
-from ui.theme import setup_theme, get_colors, get_icon, Spacing, Typography, ICONS, detect_system_theme
-from ui.components import (
+from app.ui.theme import setup_theme, get_colors, get_icon, Spacing, Typography, ICONS, detect_system_theme
+from app.ui.components import (
     SearchEntry, TagChip, ProjectRow, GroupTreeItem, EmptyState,
     ProjectDialog, TagDialog, GroupDialog, ContextMenu, ToolTip, Card
 )
@@ -493,9 +493,10 @@ class ProdexApp:
     
     def _refresh_projects(self):
         """Refresh project list."""
-        # Clear
+        # Clear (but keep empty_state)
         for widget in self.projects_inner.winfo_children():
-            widget.destroy()
+            if widget is not self.empty_state:
+                widget.destroy()
         
         # Get projects
         self.projects = get_projects(
@@ -565,7 +566,7 @@ class ProdexApp:
     
     def _focus_search(self):
         self.search_entry.focus_set()
-        self.search_entry.entry.select_range(0, tk.END)
+        self.search_entry.select_range(0, tk.END)
     
     def _on_group_click(self, group: Group):
         if self.current_group_id == group.id:
@@ -768,13 +769,13 @@ class ProdexApp:
         dialog = TagDialog(self.root, tag=tag)
         self.root.wait_window(dialog)
         if dialog.result:
-            from database import update_tag
+            from app.db import update_tag
             update_tag(tag.id, **dialog.result)
             self._refresh_tags()
-    
+        
     def _delete_tag(self, tag: Tag):
         if messagebox.askyesno("Delete Tag", f"Delete tag '{tag.name}'?"):
-            from database import delete_tag
+            from app.db import delete_tag
             delete_tag(tag.id)
             if tag.id in self.current_tag_ids:
                 self.current_tag_ids.remove(tag.id)
@@ -1033,10 +1034,10 @@ class ProdexApp:
         if self.sidebar.winfo_viewable():
             self.paned.forget(self.sidebar)
         else:
-            self.paned.add(self.sidebar, weight=0)
+            self.paned.insert(0, self.sidebar, weight=0)
     
     def _set_theme(self, theme: str):
-        from ui.theme import apply_theme
+        from app.ui.theme import apply_theme
         apply_theme(self.root, theme)
         self.colors = get_colors(self.style)
         # Refresh UI colors
@@ -1074,7 +1075,7 @@ Escape             Clear Selection
             "Built with Python + Tkinter\n"
             "Design: Apple HIG + Microsoft Fluent 2\n"
             "Database: SQLite\n\n"
-            "© 2024 topkit"
+            "© 2026 topkit"
         )
 
 

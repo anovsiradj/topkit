@@ -606,6 +606,7 @@ def get_project_tags(project_id: int) -> list[Tag]:
            FROM tags t
            JOIN project_tags pt ON t.id = pt.tag_id
            WHERE pt.project_id = ?
+           GROUP BY t.id
            ORDER BY t.sort_order, t.name""",
         (project_id,)
     ).fetchall()
