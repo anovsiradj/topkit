@@ -15,7 +15,8 @@ from app.db import (
     update_project_categories, add_category, remove_category,
     record_open, get_recent_projects,
     get_stats, get_all_categories, get_category_keys, get_category_values,
-    get_projects, get_project_tags
+    get_projects, get_project_tags,
+    get_setting, set_setting, get_language_setting, set_language_setting
 )
 
 
@@ -397,7 +398,38 @@ class TestFTS(unittest.TestCase):
             self.assertEqual(len(matching), 0)
 
 
+class TestSettings(unittest.TestCase):
+    """Test settings table operations."""
 
+    def setUp(self):
+        conn = get_conn()
+        conn.execute("DELETE FROM settings")
+        conn.commit()
+
+    def test_get_setting_default(self):
+        val = get_setting("nonexistent_key", "default_val")
+        self.assertEqual(val, "default_val")
+
+    def test_set_and_get_setting(self):
+        set_setting("test_key", "test_value")
+        val = get_setting("test_key")
+        self.assertEqual(val, "test_value")
+
+    def test_update_setting(self):
+        set_setting("key", "value1")
+        set_setting("key", "value2")
+        val = get_setting("key")
+        self.assertEqual(val, "value2")
+
+    def test_get_language_setting(self):
+        # Default to detected language
+        set_language_setting("id")
+        val = get_language_setting()
+        self.assertEqual(val, "id")
+        
+        set_language_setting("en")
+        val = get_language_setting()
+        self.assertEqual(val, "en")
 
 
 if __name__ == '__main__':

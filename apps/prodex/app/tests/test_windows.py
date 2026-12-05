@@ -23,6 +23,12 @@ class TestProdexApp(unittest.TestCase):
         self.root = tk.Tk()
         self.root.withdraw()
         setup_theme(self.root)
+        # Clean db for fresh state
+        from app.db import get_conn
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
 
     def tearDown(self):
         self.root.destroy()
@@ -264,7 +270,7 @@ class TestCategoryFiltering(unittest.TestCase):
     def tearDown(self):
         self.root.destroy()
 
-    def test_on_filter_change(self):
+    def test_toggle_category_filter(self):
         from app.ui.windows import ProdexApp
         from app.db import create_project, add_category
         import tempfile
@@ -278,10 +284,15 @@ class TestCategoryFiltering(unittest.TestCase):
             add_category(p1.id, 'language', 'python')
             add_category(p2.id, 'language', 'javascript')
             
-            # Simulate filter input change
-            app._on_filter_change(['language:python'])
+            # Toggle filter on
+            app._toggle_category_filter('language:python')
             
             self.assertEqual(app.category_filter, {'language': ['python']})
+            
+            # Toggle filter off
+            app._toggle_category_filter('language:python')
+            
+            self.assertEqual(app.category_filter, {})
 
     def test_remove_filter(self):
         from app.ui.windows import ProdexApp

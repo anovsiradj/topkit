@@ -20,6 +20,7 @@ if __name__ == '__main__':
         'app.tests.test_database',
         'app.tests.test_components',
         'app.tests.test_windows',
+        'app.tests.test_i18n',
         'app.tests.test_business_logic',
     ]
     

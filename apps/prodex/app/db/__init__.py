@@ -22,6 +22,13 @@ CREATE TABLE IF NOT EXISTS schema_version (
     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- App settings (key-value store for preferences)
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Projects: Core entity
 CREATE TABLE IF NOT EXISTS projects (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -433,6 +440,39 @@ def get_stats() -> dict:
         "pinned_projects": conn.execute("SELECT COUNT(*) FROM projects WHERE is_pinned = 1 AND is_archived = 0").fetchone()[0],
         "category_keys": conn.execute("SELECT COUNT(DISTINCT key) FROM categories").fetchone()[0],
     }
+
+
+# ==================== Settings ====================
+
+def get_setting(key: str, default: Optional[str] = None) -> Optional[str]:
+    """Get app setting value."""
+    row = get_conn().execute(
+        "SELECT value FROM settings WHERE key = ?", (key,)
+    ).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(key: str, value: str) -> None:
+    """Set app setting value."""
+    with tx() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
+            (key, value)
+        )
+
+
+def get_language_setting() -> str:
+    """Get saved language, fallback to detection."""
+    from app.i18n import detect_language
+    saved = get_setting("language")
+    if saved and saved in ("en", "id"):
+        return saved
+    return detect_language()
+
+
+def set_language_setting(lang: str) -> None:
+    """Save language setting."""
+    set_setting("language", lang)
 
 
 def close() -> None:
