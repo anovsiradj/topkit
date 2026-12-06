@@ -87,7 +87,7 @@ apps/prodex/
 │   │   ├── sidebar.py   # Search + view toggle + category badges
 │   │   ├── mainbar.py   # Project cards (list card-row / grid)
 │   │   └── windows.py   # Main ProdexApp window
-│   └── tests/           # Test suite (269 tests)
+│   └── tests/           # Test suite (274 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -131,6 +131,11 @@ apps/prodex/
   XDG directories to a throwaway folder *before* `config` is imported (config builds
   the DB path from `XDG_DATA_HOME`). Any test that reads/writes the real DB is a
   regression - see `test_config.py::test_tests_use_an_isolated_database`.
+- **Popup menus** (`ContextMenu.show`): `tk_popup` installs a global grab on the menu
+  and that grab *is* the dismissal mechanism - Tk's `bind Menu <Button>`/`<ButtonRelease>`
+  handlers unpost the menu only because the grab routes every click to it. Never call
+  `grab_release()` after `tk_popup`: without the grab, clicks go to the window under
+  the pointer and the popup stays on screen (only Escape still closes it).
 
 ## Database Schema (Simplified)
 - **projects**: id, name, path, description, is_pinned, is_archived, last_opened_at, created_at, updated_at
@@ -138,6 +143,14 @@ apps/prodex/
 - **recent_projects**: project_id (PK, FK), opened_at
 - **projects_fts**: Virtual FTS5 table (name, description, path) with triggers
 - **Views**: v_projects_detailed (projects + concatenated categories)
+
+## Database Rules
+- All values go through `?` placeholders; column names are built from whitelists
+  only (`update_project`'s `allowed` set).
+- **User text for FTS5 must be escaped** (`app.db._fts_escape`): the `MATCH`
+  argument is an FTS5 *expression*, so `-` (NOT), `:`, `(`, `"`, `+` are syntax.
+  Raw input made the search box crash on "node-js", "c++", "col:x", unbalanced
+  quotes/parentheses. Test: `test_database.TestFTS`.
 
 ## Key Features
 1. **Project CRUD** - Add/remove/edit projects with path, description, pin, archive
@@ -161,7 +174,7 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (269 tests)
+# Run tests (274 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color

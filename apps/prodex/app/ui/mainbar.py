@@ -323,6 +323,11 @@ class Mainbar:
         else:
             self._render_list()
 
+        # Cards are recreated on every refresh, so the selection highlight has
+        # to be re-applied or the app keeps a selected project that is not
+        # visible as selected (and keyboard shortcuts act on it invisibly).
+        self.highlight_selected(self.selected_project)
+
     def _render_list(self):
         """Render full-width card rows (Bootstrap ``.card-row``)."""
         for project in self.projects:
@@ -406,7 +411,9 @@ class Mainbar:
         self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
     def highlight_selected(self, project: Project):
-        """Highlight the selected card."""
+        """Highlight the selected card (no-op when nothing is selected)."""
+        if project is None:
+            return
         for widget in self._all_cards():
             if widget.project.id == project.id:
                 widget.set_selected(True)

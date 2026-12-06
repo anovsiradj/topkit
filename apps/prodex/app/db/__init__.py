@@ -201,6 +201,18 @@ def tx():
 
 # ==================== Projects ====================
 
+def _fts_escape(term: str) -> str:
+    """Escape a user term for an FTS5 ``MATCH`` query.
+
+    The MATCH argument is an FTS5 *expression*, not a literal: ``-`` is the NOT
+    operator, ``:`` starts a column filter, ``(``/``"``/``+`` are syntax - so
+    typing "node-js" (or "c++", "col:x", an unbalanced quote...) in the search
+    box raised OperationalError and blanked the window. Wrapping the term in
+    double quotes makes it a single phrase; an embedded quote is doubled.
+    """
+    return '"' + term.replace('"', '""') + '"'
+
+
 def get_projects(
     category_filter: dict = None,
     search: str = "",
@@ -211,15 +223,15 @@ def get_projects(
 ) -> list[Project]:
     """Get projects with filtering."""
     category_filter = category_filter or {}
-    
+
     where = ["p.is_archived = 0" if not include_archived else "1=1"]
     params = []
-    
+
     if pinned_only:
         where.append("p.is_pinned = 1")
     if search:
         where.append("p.id IN (SELECT rowid FROM projects_fts WHERE projects_fts MATCH ?)")
-        params.append(search)
+        params.append(_fts_escape(search))
     
     # Category filtering: for each key, project must have at least one matching value
     if category_filter:

@@ -122,6 +122,28 @@ class TestMainbar(unittest.TestCase):
         mainbar.highlight_selected(projects[0])
         # Should not crash
 
+    def test_selection_survives_a_refresh(self):
+        """REGRESSION: cards are recreated on every refresh, so the selection
+        highlight was lost (and keyboard shortcuts acted on an invisible
+        selection) after a view switch, filter change or theme change."""
+        mainbar = Mainbar(self.root, view_mode="list")
+        mainbar.on_project_click = mainbar.highlight_selected   # as ProdexApp wires
+        projects = [
+            Project(id=1, name="P1", path="/path/1"),
+            Project(id=2, name="P2", path="/path/2"),
+        ]
+        mainbar.refresh(projects)
+        mainbar._on_project_clicked(projects[1])
+        self.assertEqual(mainbar.selected_project.id, 2)
+        self.assertTrue([c for c in mainbar._all_cards() if c._selected])
+
+        mainbar.set_view_mode("grid")        # triggers refresh()
+        selected = [c for c in mainbar._all_cards() if c._selected]
+        self.assertEqual(len(selected), 1,
+                         "selection highlight was lost after the view switch")
+        self.assertEqual(selected[0].project.id, 2)
+        self.assertEqual(selected[0].cget("style"), "CardSelected.TFrame")
+
     def test_clear_selection(self):
         mainbar = Mainbar(self.root)
         projects = [

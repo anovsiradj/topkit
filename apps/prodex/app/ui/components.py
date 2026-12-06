@@ -613,5 +613,13 @@ class ContextMenu(tk.Menu):
                 )
     
     def show(self, x: int, y: int):
+        """Post the menu at (x, y).
+
+        ``tk_popup`` installs a **global grab** on the menu, so every click is
+        delivered to the menu and Tk's ``bind Menu <Button>`` / ``<ButtonRelease>``
+        handlers can unpost it. That grab must be kept: releasing it here (which
+        this method used to do) makes the popup undismissable - a click anywhere
+        else goes to the window under the pointer, the menu never receives it,
+        and the popup stays on screen (only Escape still closes it).
+        """
         self.tk_popup(x, y)
-        self.grab_release()

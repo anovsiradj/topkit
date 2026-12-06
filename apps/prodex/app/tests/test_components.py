@@ -331,6 +331,35 @@ class TestContextMenu(unittest.TestCase):
         # Menu commands are stored, we can verify structure
         self.assertEqual(menu.index("end"), 0)
 
+    def test_popup_keeps_its_grab(self):
+        """REGRESSION: show() released the popup grab, so the menu could not be
+        dismissed by clicking anywhere else (only Escape worked)."""
+        self.root.update()
+        menu = ContextMenu(self.root, [{"label": "Test", "command": lambda: None}])
+        menu.show(100, 100)
+        self.root.update()
+        self.assertTrue(menu.winfo_ismapped(), "menu was not posted")
+        grab_owner = self.root.tk.call("grab", "current", self.root._w)
+        self.assertEqual(str(grab_owner), str(menu),
+                         "the popup grab must stay on the menu")
+        menu.unpost()
+
+    def test_click_outside_the_menu_dismisses_it(self):
+        """While the menu grabs, a click anywhere is delivered to the menu and
+        Tk unposts it (bind Menu <Button>/<ButtonRelease>)."""
+        self.root.update()
+        menu = ContextMenu(self.root, [{"label": "Test", "command": lambda: None}])
+        menu.show(100, 100)
+        self.root.update()
+        self.assertTrue(menu.winfo_ismapped())
+        # this is what the global grab delivers to the menu on any outside click
+        menu.event_generate("<ButtonPress>", x=400, y=400)
+        menu.event_generate("<ButtonRelease>", x=400, y=400)
+        self.root.update()
+        self.assertFalse(menu.winfo_ismapped(),
+                         "clicking outside the popup did not dismiss it")
+        menu.unpost()
+
 
 class TestToolTip(unittest.TestCase):
     """Test ToolTip component."""

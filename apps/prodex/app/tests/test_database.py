@@ -392,10 +392,31 @@ class TestFTS(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             p = create_project('To Delete', tmpdir)
             delete_project(p.id, hard=True)
-            
+
             projects = get_projects(search='To Delete')
             matching = [pr for pr in projects if pr.id == p.id]
             self.assertEqual(len(matching), 0)
+
+    def test_search_with_fts_operators_does_not_crash(self):
+        """REGRESSION: the search string went straight into FTS5 MATCH, where
+        '-', ':', '(', '"', '+' are operators. Typing "node-js" in the search
+        box raised OperationalError and blanked the window."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('node-js', tmpdir, description='c++ build')
+            for term in ('node-js', 'c++', '"unclosed', 'col:x', '(alpha',
+                         'alpha)', 'a - b', '-alpha', '{}', '%', '^node'):
+                try:
+                    projects = get_projects(search=term)
+                except sqlite3.OperationalError as exc:
+                    self.fail(f"search {term!r} crashed: {exc}")
+                self.assertIsInstance(projects, list, f"search {term!r}")
+
+    def test_search_with_fts_operators_still_matches(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('node-js', tmpdir)
+            get_projects(search='node-js')
+            matching = [pr for pr in get_projects(search='node-js') if pr.id == p.id]
+            self.assertEqual(len(matching), 1)
 
 
 class TestSettings(unittest.TestCase):
