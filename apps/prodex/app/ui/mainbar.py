@@ -1,4 +1,13 @@
-"""Prodex Mainbar - Project cards in list/grid view (Bootstrap card style)."""
+"""Prodex Mainbar - Bootstrap 6 project cards.
+
+The mainbar renders project cards only; the view toggle lives in the sidebar.
+
+Bootstrap concepts used here:
+- Grid view  -> ``.row.row-cols-N.g-4``: N equal-width columns per row, cards
+  fill their column (``.h-100``) so every card in a row has the same height.
+- List view  -> ``.card.card-row``: a horizontal card made of a leading element,
+  a body (title / subtitle / badges) and an action group.
+"""
 
 from __future__ import annotations
 import tkinter as tk
@@ -8,191 +17,287 @@ from typing import Callable, Optional, Literal
 from app.db import Project
 from app.i18n import t
 from app.ui.theme import get_colors, get_icon, Spacing, Typography
-from app.ui.color import category_colors
-from app.ui.components import CategoryChip, ToolTip
+from app.ui.components import CategoryChip, FlowFrame, ToolTip
 
 
 # ==================== Card Component ====================
 
 class Card(ttk.Frame):
     """Bootstrap-style card component.
-    
-    Structure:
-    ┌─────────────────────────┐
-    │ [icon] Title            │  ← card title + actions
-    │ Path                    │  ← subtitle
-    │ [badge][badge][badge]   │  ← category badges
-    └─────────────────────────┘
+
+    layout="column" (grid view)::
+
+        +---------------------------+
+        | Title                     |
+        | Path                      |
+        | [badge][badge]            |
+        |                [open][..] |
+        +---------------------------+
+
+    layout="row" (list view, Bootstrap ``.card-row``)::
+
+        +----+---------------------+----------+
+        | [] | Title               | [open][..]|
+        |    | Path                |          |
+        |    | [badge][badge]      |          |
+        +----+---------------------+----------+
     """
-    
+
     def __init__(self, parent, project: Project,
+                 layout: Literal["column", "row"] = "column",
                  on_click: Callable[[Project], None] = None,
                  on_double_click: Callable[[Project], None] = None,
                  on_context_menu: Callable[[Project, int, int], None] = None,
+                 on_open: Callable[[Project], None] = None,
                  **kwargs):
-        super().__init__(parent, style="Card.TFrame", padding=(Spacing.md, Spacing.md), **kwargs)
+        super().__init__(parent, style="Card.TFrame",
+                         padding=(Spacing.xl, Spacing.lg), **kwargs)
         self.project = project
-        
+        self.layout = layout
+        self._selected = False
+        self._action_buttons: list[ttk.Button] = []
+        self.on_click = on_click
+        self.on_double_click = on_double_click
+        self.on_context_menu = on_context_menu
+        self.on_open = on_open
+
         self.configure(cursor="hand2")
-        
-        # === Header Row: icon + title + actions ===
-        header = ttk.Frame(self)
-        header.pack(fill=tk.X)
-        
-        # Pin icon
-        if project.is_pinned:
-            pin = ttk.Label(header, text=get_icon("pin"), foreground=self._get_colors()["accent"],
-                          font=(Typography.get_font_family(), 12))
-            pin.pack(side=tk.LEFT, padx=(0, Spacing.sm))
-        
-        # Title
-        title_lbl = ttk.Label(header, text=project.name, style="CardTitle.TLabel")
-        title_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        
-        # Actions (appear on hover in real card design)
-        actions = ttk.Frame(header)
-        actions.pack(side=tk.RIGHT)
-        
-        open_btn = ttk.Button(actions, text=get_icon("external_link"),
-                            style="Ghost.TButton", width=3,
-                            command=lambda: on_click(project) if on_click else None)
-        open_btn.pack(side=tk.LEFT, padx=Spacing.xs)
-        ToolTip(open_btn, t("action_open"))
-        
-        # === Body Row: path ===
-        path_lbl = ttk.Label(self, text=project.display_path, style="CardSubtitle.TLabel")
-        path_lbl.pack(fill=tk.X, pady=(Spacing.xs, Spacing.sm))
-        
-        # === Footer Row: category badges ===
-        if project.categories:
-            cats_frame = ttk.Frame(self)
-            cats_frame.pack(fill=tk.X)
-            
-            for cat in project.categories[:4]:
-                CategoryChip(cats_frame, cat).pack(side=tk.LEFT, padx=Spacing.xs, pady=Spacing.xs)
-            if len(project.categories) > 4:
-                more = ttk.Label(cats_frame, text=f"+{len(project.categories) - 4}",
-                               style="Caption.TLabel", padding=(Spacing.sm, Spacing.xs))
-                more.pack(side=tk.LEFT, padx=Spacing.xs)
-        
-        # === Bindings ===
-        for widget in [self, title_lbl, path_lbl]:
-            if on_click:
-                widget.bind("<Button-1>", lambda e, p=project: on_click(p))
-            if on_double_click:
-                widget.bind("<Double-Button-1>", lambda e, p=project: on_double_click(p))
-            if on_context_menu:
-                widget.bind("<Button-3>", lambda e, p=project: on_context_menu(p, e.x_root, e.y_root))
-        
-        # Hover effects
+
+        if layout == "row":
+            self._build_row()
+        else:
+            self._build_column()
+
+        self._bind_events()
         self.bind("<Enter>", self._on_enter)
         self.bind("<Leave>", self._on_leave)
-    
-    def _get_colors(self):
-        return get_colors()
-    
+
+    # ==================== Layout ====================
+
+    def _build_column(self):
+        """Vertical card body (Bootstrap ``.card-body``)."""
+        body = ttk.Frame(self)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        self._build_title(body)
+        self._build_subtitle(body)
+        self._build_badges(body)
+
+        # Bootstrap card footer: actions on the trailing edge
+        actions = ttk.Frame(self)
+        actions.pack(fill=tk.X, pady=(Spacing.sm, 0))
+        self._build_actions(actions)
+
+    def _build_row(self):
+        """Horizontal card (Bootstrap ``.card-row``): lead | body | actions."""
+        lead = ttk.Frame(self)
+        lead.pack(side=tk.LEFT, fill=tk.Y, padx=(0, Spacing.lg))
+        ttk.Label(lead, text=get_icon("folder"),
+                  style="CardIcon.TLabel").pack(side=tk.LEFT)
+
+        body = ttk.Frame(self)
+        body.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        self._build_title(body)
+        self._build_subtitle(body)
+        self._build_badges(body)
+
+        actions = ttk.Frame(self)
+        actions.pack(side=tk.RIGHT, fill=tk.Y, padx=(Spacing.lg, 0))
+        self._build_actions(actions)
+
+    def _build_title(self, parent):
+        """Card title (+ pin indicator)."""
+        header = ttk.Frame(parent)
+        header.pack(fill=tk.X)
+
+        if self.project.is_pinned:
+            pin = ttk.Label(header, text=get_icon("pin"),
+                            foreground=get_colors()["accent"],
+                            font=(Typography.get_font_family(), 12))
+            pin.pack(side=tk.LEFT, padx=(0, Spacing.sm))
+
+        self.title_lbl = ttk.Label(header, text=self.project.name,
+                                   style="CardTitle.TLabel")
+        self.title_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+    def _build_subtitle(self, parent):
+        """Card subtitle - the project path."""
+        self.path_lbl = ttk.Label(parent, text=self.project.display_path,
+                                  style="CardSubtitle.TLabel")
+        self.path_lbl.pack(fill=tk.X, pady=(Spacing.xs, 0))
+
+    def _build_badges(self, parent):
+        """Category badges (Bootstrap badge row).
+
+        The badges wrap onto a second row when the card column is narrow
+        (3+ columns in the grid), otherwise they are clipped mid-word.
+        """
+        if not self.project.categories:
+            return
+        cats_frame = FlowFrame(parent)
+        cats_frame.pack(fill=tk.X, pady=(Spacing.sm, 0))
+
+        for cat in self.project.categories[:3]:
+            cats_frame.add(CategoryChip(cats_frame, cat))
+        if len(self.project.categories) > 3:
+            cats_frame.add(ttk.Label(cats_frame, text=f"+{len(self.project.categories) - 3}",
+                                     style="CardSubtitle.TLabel",
+                                     padding=(Spacing.sm, Spacing.xs)))
+
+    def _build_actions(self, parent):
+        """Card action buttons."""
+        open_btn = ttk.Button(parent, text=get_icon("external_link"),
+                              style="Card.TGhost.TButton", width=3,
+                              command=self._on_open_clicked)
+        open_btn.pack(side=tk.LEFT, padx=Spacing.xs)
+        ToolTip(open_btn, t("action_open"))
+        self._action_buttons.append(open_btn)
+
+        more_btn = ttk.Button(parent, text=get_icon("more"),
+                              style="Card.TGhost.TButton", width=3,
+                              command=self._on_more_clicked)
+        more_btn.pack(side=tk.LEFT, padx=Spacing.xs)
+        ToolTip(more_btn, t("action_more"))
+        self._action_buttons.append(more_btn)
+
+    # ==================== Callbacks ====================
+
+    def _on_open_clicked(self):
+        if self.on_open:
+            self.on_open(self.project)
+
+    def _on_more_clicked(self):
+        if self.on_context_menu:
+            btn = self._action_buttons[-1]
+            self.on_context_menu(self.project, btn.winfo_rootx(),
+                                 btn.winfo_rooty() + btn.winfo_height())
+
+    def _bind_events(self):
+        """Bind selection / activation on the card body."""
+        for widget in [self, self.title_lbl, self.path_lbl]:
+            if self.on_click:
+                widget.bind("<Button-1>", lambda e, p=self.project: self.on_click(p))
+            if self.on_double_click:
+                widget.bind("<Double-Button-1>",
+                            lambda e, p=self.project: self.on_double_click(p))
+            if self.on_context_menu:
+                widget.bind("<Button-3>",
+                            lambda e, p=self.project: self.on_context_menu(
+                                p, e.x_root, e.y_root))
+
+    # ==================== State ====================
+
     def _on_enter(self, event=None):
-        self.configure(style="CardHover.TFrame")
-    
+        if not self._selected:
+            self._apply_state("CardHover")
+
     def _on_leave(self, event=None):
-        self.configure(style="Card.TFrame")
-    
+        if not self._selected:
+            self._apply_state("Card")
+
+    def _apply_state(self, prefix: str):
+        """Apply a card state to the card and its action buttons."""
+        self.configure(style=f"{prefix}.TFrame")
+        for btn in self._action_buttons:
+            btn.configure(style=f"{prefix}.TGhost.TButton")
+
     def set_selected(self, selected: bool):
         """Highlight card as selected."""
-        if selected:
-            self.configure(style="CardSelected.TFrame")
-        else:
-            self.configure(style="Card.TFrame")
+        self._selected = selected
+        self._apply_state("CardSelected" if selected else "Card")
 
 
 # ==================== Mainbar Class ====================
 
 class Mainbar:
-    """Main content area with list/grid view."""
-    
+    """Main content area rendering project cards (list / grid view)."""
+
     def __init__(self, parent,
                  on_project_click: Callable[[Project], None] = None,
                  on_project_double_click: Callable[[Project], None] = None,
                  on_project_context_menu: Callable[[Project, int, int], None] = None,
+                 on_project_open: Callable[[Project], None] = None,
                  on_view_change: Callable[[str], None] = None,
-                 view_mode: Literal["list", "grid"] = "list"):
+                 view_mode: Literal["list", "grid"] = "list",
+                 grid_columns: int = 3):
         self.parent = parent
         self.on_project_click = on_project_click
         self.on_project_double_click = on_project_double_click
         self.on_project_context_menu = on_project_context_menu
+        self.on_project_open = on_project_open
         self.on_view_change = on_view_change
-        
+
         self.projects: list[Project] = []
         self.selected_project: Optional[Project] = None
         self.view_mode: Literal["list", "grid"] = view_mode
-        
+        self.grid_columns: int = grid_columns
+
         # Build UI
         self._build()
-    
+
     def _build(self):
-        """Build mainbar UI."""
-        # Toolbar (view toggle)
-        self._build_toolbar()
-        
+        """Build mainbar UI (cards only - no toolbar)."""
         # Content container (canvas for scrolling)
         self.list_container = ttk.Frame(self.parent)
-        self.list_container.pack(fill=tk.BOTH, expand=True, padx=Spacing.md, pady=(0, Spacing.md))
-        
+        self.list_container.pack(fill=tk.BOTH, expand=True,
+                                 padx=Spacing.md, pady=Spacing.md)
+
         self.canvas = tk.Canvas(self.list_container, highlightthickness=0,
-                               bg=self._get_colors()["bg_primary"])
+                                bg=get_colors()["bg_primary"])
         self.scrollbar = ttk.Scrollbar(self.list_container, orient=tk.VERTICAL,
-                                      command=self.canvas.yview)
+                                       command=self.canvas.yview)
         self.inner = ttk.Frame(self.canvas)
-        
-        self.inner.bind("<Configure>", lambda e: self.canvas.configure(
-            scrollregion=self.canvas.bbox("all")))
-        self.canvas.create_window((0, 0), window=self.inner, anchor=tk.NW)
+
+        self._window_id = self.canvas.create_window((0, 0), window=self.inner,
+                                                    anchor=tk.NW)
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        
+
+        # The scrollable frame must follow the canvas width. Without this the
+        # inner frame keeps its natural (too narrow) width, so every card
+        # collapses to its content width and the grid/list views look alike.
+        self.canvas.bind("<Configure>", self._on_canvas_configure)
+        self.inner.bind("<Configure>", self._on_inner_configure)
+
         self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        
+
         self.canvas.bind("<Enter>", self._on_canvas_enter)
         self.canvas.bind("<Leave>", self._on_canvas_leave)
-        
+        self.canvas.bind("<Destroy>", self._on_canvas_destroy)
+
         # Empty state
         self.empty_state = EmptyState(self.inner)
         self.empty_state.pack(fill=tk.BOTH, expand=True)
-    
-    def _build_toolbar(self):
-        """Build toolbar with view toggle."""
-        toolbar = ttk.Frame(self.parent)
-        toolbar.pack(fill=tk.X, padx=Spacing.md, pady=Spacing.md)
-        
-        # Spacer (no buttons, just view toggle on right)
-        spacer = ttk.Frame(toolbar)
-        spacer.pack(side=tk.LEFT, expand=True)
-        
-        # View mode toggle
-        self.view_list_btn = ttk.Button(toolbar, text=get_icon("list"), style="Ghost.TButton",
-                                       width=3, command=lambda: self.set_view_mode("list"))
-        self.view_list_btn.pack(side=tk.RIGHT)
-        ToolTip(self.view_list_btn, "List view")
-        
-        self.view_grid_btn = ttk.Button(toolbar, text=get_icon("grid"), style="Ghost.TButton",
-                                      width=3, command=lambda: self.set_view_mode("grid"))
-        self.view_grid_btn.pack(side=tk.RIGHT)
-        ToolTip(self.view_grid_btn, "Grid view")
-    
+
+    def _on_canvas_configure(self, event):
+        """Keep the scrollable frame as wide as the canvas."""
+        self.canvas.itemconfigure(self._window_id, width=event.width)
+
+    def _on_inner_configure(self, event):
+        """Update the scroll region when the content changes size."""
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
     def _get_colors(self):
         return get_colors()
-    
+
+    # ==================== View state ====================
+
     def set_view_mode(self, mode: Literal["list", "grid"]):
         """Set view mode and refresh."""
         self.view_mode = mode
         # Notify app so it survives UI rebuilds (e.g. language switch)
         if self.on_view_change:
             self.on_view_change(mode)
-        # Update toggle button styles
-        self.view_list_btn.configure(style="Accent.Ghost.TButton" if mode == "list" else "Ghost.TButton")
-        self.view_grid_btn.configure(style="Accent.Ghost.TButton" if mode == "grid" else "Ghost.TButton")
         self.refresh()
-    
+
+    def set_grid_columns(self, columns: int):
+        """Set the number of grid columns and refresh."""
+        self.grid_columns = max(1, int(columns))
+        self.refresh()
+
+    # ==================== Rendering ====================
+
     def refresh(self, projects: list[Project] = None):
         """Refresh project display."""
         if projects is not None:
@@ -206,75 +311,100 @@ class Mainbar:
         for widget in self.inner.winfo_children():
             if widget is not self.empty_state:
                 widget.destroy()
-        
+
         if not self.projects:
             self.empty_state.pack(fill=tk.BOTH, expand=True)
             return
-        
+
         self.empty_state.pack_forget()
-        
+
         if self.view_mode == "grid":
             self._render_grid()
         else:
             self._render_list()
-    
+
     def _render_list(self):
-        """Render full-width card rows."""
+        """Render full-width card rows (Bootstrap ``.card-row``)."""
         for project in self.projects:
-            card = Card(self.inner, project,
-                       on_click=self._on_project_clicked,
-                       on_double_click=self._on_project_double_clicked,
-                       on_context_menu=self._on_project_context_menu)
-            card.pack(fill=tk.X, pady=Spacing.xs)
-    
+            card = Card(self.inner, project, layout="row",
+                        on_click=self._on_project_clicked,
+                        on_double_click=self._on_project_double_clicked,
+                        on_context_menu=self._on_project_context_menu,
+                        on_open=self._on_project_opened)
+            card.pack(fill=tk.X, pady=(0, Spacing.md))
+
     def _render_grid(self):
-        """Render cards in responsive grid."""
-        # Calculate columns based on available width
-        self.canvas.update_idletasks()
-        canvas_width = self.canvas.winfo_width() or 800
-        
-        # Target card width
-        card_min_width = 240 + Spacing.md * 2
-        cols = max(1, canvas_width // card_min_width)
-        
-        # Create rows
+        """Render cards in a Bootstrap grid (``.row.row-cols-N``).
+
+        The grid manager is used for the columns so every column is exactly
+        the same width, even in a partially filled last row. Cards fill their
+        column (Bootstrap ``.h-100``) so a row's cards share one height.
+        """
+        cols = max(1, self.grid_columns)
+
         for i in range(0, len(self.projects), cols):
             row = ttk.Frame(self.inner)
-            row.pack(fill=tk.X, pady=Spacing.xs)
-            
+            row.pack(fill=tk.X, pady=(0, Spacing.md))
+            row.grid_rowconfigure(0, weight=1)
+
             for j in range(cols):
+                row.grid_columnconfigure(j, weight=1, uniform="gridcol")
+                column = ttk.Frame(row)
+                column.grid(column=j, row=0, sticky="nsew", padx=Spacing.sm)
+
                 idx = i + j
                 if idx >= len(self.projects):
-                    break
-                project = self.projects[idx]
-                card = Card(row, project,
-                           on_click=self._on_project_clicked,
-                           on_double_click=self._on_project_double_clicked,
-                           on_context_menu=self._on_project_context_menu)
-                card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=Spacing.xs)
-    
+                    continue
+
+                card = Card(column, self.projects[idx], layout="column",
+                            on_click=self._on_project_clicked,
+                            on_double_click=self._on_project_double_clicked,
+                            on_context_menu=self._on_project_context_menu,
+                            on_open=self._on_project_opened)
+                card.pack(fill=tk.BOTH, expand=True)
+
+    # ==================== Events ====================
+
     def _on_project_clicked(self, project: Project):
         self.selected_project = project
         if self.on_project_click:
             self.on_project_click(project)
-    
+
     def _on_project_double_clicked(self, project: Project):
         if self.on_project_double_click:
             self.on_project_double_click(project)
-    
+
+    def _on_project_opened(self, project: Project):
+        if self.on_project_open:
+            self.on_project_open(project)
+        elif self.on_project_double_click:
+            self.on_project_double_click(project)
+
     def _on_project_context_menu(self, project: Project, x: int, y: int):
         if self.on_project_context_menu:
             self.on_project_context_menu(project, x, y)
-    
+
     def _on_canvas_enter(self, event):
-        self.canvas.bind_all("<MouseWheel>", self._on_scroll)
-    
+        self._wheel_binding = self.canvas.bind_all("<MouseWheel>", self._on_scroll)
+
     def _on_canvas_leave(self, event):
-        self.canvas.unbind_all("<MouseWheel>")
-    
+        self._unbind_wheel()
+
+    def _on_canvas_destroy(self, event):
+        # The canvas is destroyed on every UI rebuild - drop the global wheel
+        # binding too, otherwise it keeps a reference to the dead mainbar.
+        self._unbind_wheel()
+
+    def _unbind_wheel(self):
+        if getattr(self, "_wheel_binding", None):
+            # unbind_all() takes no funcid (see Python docs), so the whole
+            # 'all' tag binding for this sequence is dropped.
+            self.canvas.unbind_all("<MouseWheel>")
+            self._wheel_binding = None
+
     def _on_scroll(self, event):
         self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-    
+
     def highlight_selected(self, project: Project):
         """Highlight the selected card."""
         for widget in self._all_cards():
@@ -282,41 +412,48 @@ class Mainbar:
                 widget.set_selected(True)
             else:
                 widget.set_selected(False)
-    
+
     def clear_selection(self):
         """Clear all card selections."""
         for card in self._all_cards():
             card.set_selected(False)
-    
+
     def _all_cards(self):
-        """Iterate all Card widgets in inner."""
+        """Iterate all Card widgets in inner (grid cards are nested 2 levels)."""
         for child in self.inner.winfo_children():
             if isinstance(child, Card):
                 yield child
-            elif isinstance(child, ttk.Frame) and not isinstance(child, Card):
-                for subchild in child.winfo_children():
-                    if isinstance(subchild, Card):
-                        yield subchild
+            else:
+                yield from self._find_cards(child)
+
+    @staticmethod
+    def _find_cards(widget):
+        """Recursively collect Card widgets below the given widget."""
+        for sub in widget.winfo_children():
+            if isinstance(sub, Card):
+                yield sub
+            else:
+                yield from Mainbar._find_cards(sub)
 
 
 # ==================== Empty State ====================
 
 class EmptyState(ttk.Frame):
     """Empty state when no projects."""
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, **kwargs)
-        
+
         container = ttk.Frame(self)
         container.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
-        
+
         ttk.Label(container, text=get_icon("folder"),
                 font=(Typography.get_font_family(), 48),
                 foreground=get_colors()["text_muted"]).pack(pady=Spacing.lg)
-        
+
         ttk.Label(container, text=t("content_no_projects"),
                 style="Title.TLabel").pack()
-        
+
         ttk.Label(container, text=t("content_no_projects_msg"),
                 style="Secondary.TLabel",
                 wraplength=300, justify=tk.CENTER).pack(pady=Spacing.md)

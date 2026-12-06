@@ -12,7 +12,7 @@ from app.db import (
 from app.i18n import t
 from app.ui.theme import get_colors, get_icon, Spacing, Typography
 from app.ui.color import category_colors
-from app.ui.components import SearchEntry, ToolTip
+from app.ui.components import FlowFrame, SearchEntry, ToolTip
 
 
 class Sidebar:
@@ -21,12 +21,16 @@ class Sidebar:
     def __init__(self, parent, on_search_change: Callable[[str], None] = None,
                  on_category_toggle: Callable[[str], None] = None,
                  on_filter_remove: Callable[[str, str], None] = None,
-                 on_clear_filters: Callable[[], None] = None):
+                 on_clear_filters: Callable[[], None] = None,
+                 on_view_change: Callable[[str], None] = None,
+                 view_mode: str = "list"):
         self.parent = parent
         self.on_search_change = on_search_change
         self.on_category_toggle = on_category_toggle
         self.on_filter_remove = on_filter_remove
         self.on_clear_filters = on_clear_filters
+        self.on_view_change = on_view_change
+        self.view_mode = view_mode
         
         # Filter state
         self.search_query = ""
@@ -40,6 +44,27 @@ class Sidebar:
     
     def _build(self):
         """Build sidebar UI."""
+        # View toggle (above the search box)
+        self.view_frame = ttk.Frame(self.parent)
+        self.view_frame.pack(fill=tk.X, padx=Spacing.md, pady=(Spacing.md, 0))
+        
+        self.view_list_btn = ttk.Button(self.view_frame, text=get_icon("list"),
+                                        style="Toggle.TButton", width=4,
+                                        padding=(Spacing.md, Spacing.sm),
+                                        command=lambda: self._on_view_clicked("list"))
+        self.view_list_btn.pack(side=tk.LEFT, fill=tk.X, expand=True,
+                                padx=(0, Spacing.xs))
+        ToolTip(self.view_list_btn, t("view_list_view"))
+        
+        self.view_grid_btn = ttk.Button(self.view_frame, text=get_icon("grid"),
+                                        style="Toggle.TButton", width=4,
+                                        padding=(Spacing.md, Spacing.sm),
+                                        command=lambda: self._on_view_clicked("grid"))
+        self.view_grid_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ToolTip(self.view_grid_btn, t("view_grid_view"))
+        
+        self._sync_view_buttons()
+        
         # Search box (no header)
         self.search_entry = SearchEntry(
             self.parent,
@@ -70,6 +95,26 @@ class Sidebar:
         if self.on_search_change:
             self.on_search_change(query)
     
+    def _on_view_clicked(self, mode: str):
+        """Handle a click on the list/grid toggle."""
+        if mode == self.view_mode:
+            return
+        self.set_view_mode(mode)
+        if self.on_view_change:
+            self.on_view_change(mode)
+    
+    def set_view_mode(self, mode: str):
+        """Set the active view mode and refresh the toggle buttons."""
+        self.view_mode = mode
+        self._sync_view_buttons()
+    
+    def _sync_view_buttons(self):
+        """Highlight the button of the active view mode."""
+        self.view_list_btn.configure(
+            style="Accent.Toggle.TButton" if self.view_mode == "list" else "Toggle.TButton")
+        self.view_grid_btn.configure(
+            style="Accent.Toggle.TButton" if self.view_mode == "grid" else "Toggle.TButton")
+    
     def refresh_categories(self):
         """Refresh category badges."""
         # Clear
@@ -83,22 +128,22 @@ class Sidebar:
         
         # Render as badges, grouped by key
         for key in sorted(all_cats.keys()):
-            # Key row
-            key_frame = ttk.Frame(self.categories_frame)
-            key_frame.pack(fill=tk.X, pady=(Spacing.sm, 0))
+            # Key label on its own row - the badges below it get the full
+            # 240px sidebar width instead of the leftovers next to the label.
+            ttk.Label(self.categories_frame, text=f"{key}:",
+                      style="Subtitle.TLabel").pack(anchor=tk.W, pady=(Spacing.md, Spacing.xs))
             
-            # Key label
-            ttk.Label(key_frame, text=f"{key}:", style="Subtitle.TLabel").pack(side=tk.LEFT)
-            
-            # Values badges container
-            values_frame = ttk.Frame(key_frame)
-            values_frame.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            # Values badges container (wraps onto multiple rows when needed)
+            values_frame = FlowFrame(self.categories_frame)
+            values_frame.pack(fill=tk.X)
             
             for value in sorted(all_cats[key]):
                 cat = f"{key}:{value}"
-                chip = CategoryBadge(values_frame, cat,
+                # The key is already shown as the group label - the badge only
+                # carries the value so it fits the 240px sidebar.
+                chip = CategoryBadge(values_frame, cat, label=value,
                                     on_click=self._on_category_clicked)
-                chip.pack(side=tk.LEFT, padx=Spacing.xs, pady=Spacing.xs)
+                values_frame.add(chip)
     
     def _on_category_clicked(self, cat: str):
         if self.on_category_toggle:
@@ -117,14 +162,13 @@ class Sidebar:
         ttk.Label(self.filters_frame, text=t("sidebar_active_filters"),
                 style="Subtitle.TLabel").pack(anchor=tk.W, pady=(Spacing.sm, Spacing.xs))
         
-        # Filter chips
-        chips_frame = ttk.Frame(self.filters_frame)
+        # Filter chips (wrap onto multiple rows when needed)
+        chips_frame = FlowFrame(self.filters_frame)
         chips_frame.pack(fill=tk.X)
         
         for key, values in self.category_filter.items():
             for value in values:
                 frame = ttk.Frame(chips_frame)
-                frame.pack(side=tk.LEFT, padx=Spacing.xs, pady=Spacing.xs)
                 
                 fg_color, bg_color = category_colors(key)
                 lbl = ttk.Label(frame, text=f"{key}:{value}",
@@ -139,6 +183,7 @@ class Sidebar:
                 btn = ttk.Button(frame, text=get_icon("close"), style="Ghost.TButton",
                                 width=2, command=lambda k=key, v=value: self._on_filter_removed(k, v))
                 btn.pack(side=tk.LEFT)
+                chips_frame.add(frame)
         
         # Clear all
         ttk.Button(self.filters_frame, text=t("sidebar_clear_all"),
@@ -184,7 +229,8 @@ class Sidebar:
 class CategoryBadge(ttk.Label):
     """Clickable category badge for sidebar."""
     
-    def __init__(self, parent, cat: str, on_click: Callable[[str], None] = None, **kwargs):
+    def __init__(self, parent, cat: str, on_click: Callable[[str], None] = None,
+                 label: Optional[str] = None, **kwargs):
         super().__init__(parent, **kwargs)
         self.cat = cat
         self.on_click = on_click
@@ -193,7 +239,7 @@ class CategoryBadge(ttk.Label):
         fg_color, bg_color = category_colors(key)
         
         self.configure(
-            text=cat,
+            text=cat if label is None else label,
             foreground=fg_color,
             background=bg_color,
             font=(Typography.get_font_family(), Typography.get_sizes()["caption"], "bold"),
@@ -203,7 +249,7 @@ class CategoryBadge(ttk.Label):
         
         if on_click:
             self.bind("<Button-1>", lambda e: on_click(cat))
-            ToolTip(self, f"Click to filter by {cat}")
+            ToolTip(self, t("action_filter_by", category=cat))
     
     def set_active(self, active: bool):
         """Set badge active/inactive state."""

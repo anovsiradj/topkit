@@ -86,10 +86,14 @@ def consistent_color(text: str, saturation: float = 0.6, lightness: float = 0.5)
 
 def consistent_color_pair(text: str) -> Tuple[str, str]:
     """Get (foreground, background) color pair for a category.
-    Background is lightened version of foreground.
+
+    A deep shade of the hue as foreground on a pale tint of the same hue as
+    background. Keeps the label readable on light *and* dark surfaces
+    (Bootstrap-style badge contrast).
     """
-    fg = consistent_color(text)
-    bg = lighten_color(fg, 0.12)
+    base = consistent_color(text)
+    fg = darken_color(base, 0.45)
+    bg = lighten_color(base, 0.85)
     return fg, bg
 
 

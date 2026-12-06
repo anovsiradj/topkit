@@ -15,7 +15,7 @@ from app.db import (
     create_project, update_project, delete_project, record_open,
     update_project_categories,
     get_stats, get_language_setting, set_language_setting,
-    get_setting, Project
+    get_setting, set_setting, Project
 )
 from app.i18n import set_language, t
 from app.ui.theme import setup_theme, get_colors, get_icon, Spacing, Typography, ICONS, detect_system_theme
@@ -25,6 +25,20 @@ from app.ui.mainbar import Mainbar
 from app.ui.components import (
     CategoryInput, ProjectDialog, CategoryDialog, ContextMenu, ToolTip
 )
+
+# Grid column options offered in View > Grid
+GRID_COLUMN_OPTIONS = (3, 4, 6, 8)
+
+
+def shortcut_mod() -> tuple[str, str]:
+    """Return (Tk event modifier, display label) for the primary shortcut key.
+
+    macOS uses Command, every other platform uses Control.
+    """
+    import platform
+    if platform.system() == "Darwin":
+        return "Command", "Cmd"
+    return "Control", "Ctrl"
 
 
 class ProdexApp:
@@ -48,7 +62,14 @@ class ProdexApp:
         self.category_filter: dict = {}
         self.projects: list[Project] = []
         self.selected_project: Optional[Project] = None
-        self.view_mode: str = "list"  # mainbar view mode (survives UI rebuild)
+        self.view_mode: str = get_setting("view_mode", "list") or "list"
+        self.grid_columns: int = int(get_setting("grid_columns", "3") or 3)
+        
+        # Menu radiobutton state (shared variables drive the radio indicators)
+        self._view_mode_var = tk.StringVar(value=self.view_mode)
+        self._grid_cols_var = tk.StringVar(value=str(self.grid_columns))
+        self._theme_var = tk.StringVar(value=self.theme)
+        self._lang_var = tk.StringVar(value=self.lang)
         
         # Setup theme
         self.style = setup_theme(root, self.theme)
@@ -75,48 +96,69 @@ class ProdexApp:
         """Build application menu bar."""
         menubar = tk.Menu(self.root)
         self.root.config(menu=menubar)
+        _, mod = shortcut_mod()
         
         # File menu
         file_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label=t("menu_file"), menu=file_menu)
-        file_menu.add_command(label=t("file_import_folder"), command=self._import_folder)
+        file_menu.add_command(label=t("file_import_folder"), accelerator=f"{mod}+N",
+                             command=self._import_folder)
         file_menu.add_separator()
         file_menu.add_command(label=t("file_manage_categories"), command=self._manage_categories)
         file_menu.add_separator()
-        file_menu.add_command(label=t("file_preferences"), accelerator="Cmd+,",
+        file_menu.add_command(label=t("file_preferences"), accelerator=f"{mod}+,",
                              command=self._show_preferences)
         file_menu.add_separator()
-        file_menu.add_command(label=t("file_quit"), accelerator="Cmd+Q", command=self.root.quit)
+        file_menu.add_command(label=t("file_quit"), accelerator=f"{mod}+Q", command=self.root.quit)
         
         # Edit menu
         edit_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label=t("menu_edit"), menu=edit_menu)
-        edit_menu.add_command(label=t("edit_search"), accelerator="Cmd+F", command=self._focus_search)
-        edit_menu.add_command(label=t("edit_clear_filters"), accelerator="Cmd+Shift+F",
+        edit_menu.add_command(label=t("edit_search"), accelerator=f"{mod}+F", command=self._focus_search)
+        edit_menu.add_command(label=t("edit_clear_filters"), accelerator=f"{mod}+Shift+F",
                              command=self._clear_filters)
         
         # View menu
         view_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label=t("menu_view"), menu=view_menu)
-        view_menu.add_command(label=t("view_toggle_sidebar"), accelerator="Cmd+\\",
+        view_menu.add_command(label=t("view_toggle_sidebar"), accelerator=f"{mod}+\\",
                              command=self._toggle_sidebar)
         view_menu.add_separator()
-        view_menu.add_radiobutton(label=t("view_light_mode"), command=lambda: self._set_theme("light"))
-        view_menu.add_radiobutton(label=t("view_dark_mode"), command=lambda: self._set_theme("dark"))
-        view_menu.add_radiobutton(label=t("view_system"), command=lambda: self._set_theme("system"))
+        view_menu.add_radiobutton(label=t("view_list_view"),
+                                  variable=self._view_mode_var, value="list",
+                                  command=lambda: self._set_view_mode("list"))
+        view_menu.add_radiobutton(label=t("view_grid_view"),
+                                  variable=self._view_mode_var, value="grid",
+                                  command=lambda: self._set_view_mode("grid"))
+        
+        # Grid > columns submenu
+        grid_menu = tk.Menu(view_menu, tearoff=0)
+        view_menu.add_cascade(label=t("view_grid_columns"), menu=grid_menu)
+        for cols in GRID_COLUMN_OPTIONS:
+            grid_menu.add_radiobutton(label=t(f"view_grid_{cols}"),
+                                      variable=self._grid_cols_var, value=str(cols),
+                                      command=lambda c=cols: self._set_grid_columns(c))
+        
+        view_menu.add_separator()
+        view_menu.add_radiobutton(label=t("view_light_mode"), variable=self._theme_var,
+                                  value="light", command=lambda: self._set_theme("light"))
+        view_menu.add_radiobutton(label=t("view_dark_mode"), variable=self._theme_var,
+                                  value="dark", command=lambda: self._set_theme("dark"))
+        view_menu.add_radiobutton(label=t("view_system"), variable=self._theme_var,
+                                  value="system", command=lambda: self._set_theme("system"))
         
         # Project menu
         proj_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label=t("menu_project"), menu=proj_menu)
-        proj_menu.add_command(label=t("project_open_editor"), accelerator="Cmd+O",
+        proj_menu.add_command(label=t("project_open_editor"), accelerator=f"{mod}+O",
                              command=self._open_in_editor)
-        proj_menu.add_command(label=t("project_open_terminal"), accelerator="Cmd+T",
+        proj_menu.add_command(label=t("project_open_terminal"), accelerator=f"{mod}+T",
                              command=self._open_in_terminal)
         proj_menu.add_command(label=t("project_open_sublime_merge"),
                              command=self._open_in_sublime_merge)
         proj_menu.add_separator()
-        proj_menu.add_command(label=t("project_pin"), accelerator="Cmd+P", command=self._toggle_pin)
-        proj_menu.add_command(label=t("project_archive"), accelerator="Cmd+Delete",
+        proj_menu.add_command(label=t("project_pin"), accelerator=f"{mod}+P", command=self._toggle_pin)
+        proj_menu.add_command(label=t("project_archive"), accelerator=f"{mod}+Delete",
                              command=self._archive_project)
         proj_menu.add_command(label=t("project_delete"), command=self._delete_project)
         
@@ -128,8 +170,10 @@ class ProdexApp:
         lang_menu = tk.Menu(help_menu, tearoff=0)
         help_menu.add_cascade(label=t("help_language"), menu=lang_menu)
         lang_menu.add_radiobutton(label=t("help_language_english"),
+                                 variable=self._lang_var, value="en",
                                  command=lambda: self._set_language("en"))
         lang_menu.add_radiobutton(label=t("help_language_indonesian"),
+                                 variable=self._lang_var, value="id",
                                  command=lambda: self._set_language("id"))
         
         help_menu.add_separator()
@@ -152,7 +196,9 @@ class ProdexApp:
             on_search_change=self._on_search_change,
             on_category_toggle=self._on_category_toggle,
             on_filter_remove=self._on_filter_remove,
-            on_clear_filters=self._on_clear_filters
+            on_clear_filters=self._on_clear_filters,
+            on_view_change=self._set_view_mode,
+            view_mode=self.view_mode
         )
         
         # ==== MAINBAR ====
@@ -164,8 +210,10 @@ class ProdexApp:
             on_project_click=self._on_project_click,
             on_project_double_click=self._on_project_double_click,
             on_project_context_menu=self._show_project_context_menu,
+            on_project_open=self._on_project_open,
             on_view_change=self._on_view_mode_change,
-            view_mode=self.view_mode
+            view_mode=self.view_mode,
+            grid_columns=self.grid_columns
         )
         
         # ==== Status Bar ====
@@ -185,22 +233,29 @@ class ProdexApp:
     
     def _bind_shortcuts(self):
         """Bind keyboard shortcuts."""
-        import platform
-        system = platform.system()
-        is_mac = system == "Darwin"
-        mod = "Command" if is_mac else "Control"
+        mod, _ = shortcut_mod()
         
-        self.root.bind(f"<{mod}-f>", lambda e: self._focus_search())
-        self.root.bind(f"<{mod}-o>", lambda e: self._open_in_editor())
-        self.root.bind(f"<{mod}-t>", lambda e: self._open_in_terminal())
-        self.root.bind(f"<{mod}-p>", lambda e: self._toggle_pin())
-        self.root.bind(f"<{mod}-Shift-F>", lambda e: self._clear_filters())
-        self.root.bind(f"<{mod}-backslash>", lambda e: self._toggle_sidebar())
-        self.root.bind("<Escape>", lambda e: self._clear_selection())
+        self.root.bind(f"<{mod}-n>", lambda e: self._run(self._import_folder))
+        self.root.bind(f"<{mod}-f>", lambda e: self._run(self._focus_search))
+        self.root.bind(f"<{mod}-o>", lambda e: self._run(self._open_in_editor))
+        self.root.bind(f"<{mod}-t>", lambda e: self._run(self._open_in_terminal))
+        self.root.bind(f"<{mod}-p>", lambda e: self._run(self._toggle_pin))
+        self.root.bind(f"<{mod}-Shift-F>", lambda e: self._run(self._clear_filters))
+        self.root.bind(f"<{mod}-backslash>", lambda e: self._run(self._toggle_sidebar))
+        self.root.bind(f"<{mod}-comma>", lambda e: self._run(self._show_preferences))
+        self.root.bind(f"<{mod}-q>", lambda e: self._run(self.root.quit))
+        self.root.bind(f"<{mod}-Delete>", lambda e: self._run(self._archive_project))
+        self.root.bind("<Escape>", lambda e: self._run(self._clear_selection))
         
-        self.root.bind("<Up>", lambda e: self._navigate_projects(-1))
-        self.root.bind("<Down>", lambda e: self._navigate_projects(1))
-        self.root.bind("<Return>", lambda e: self._activate_selected())
+        self.root.bind("<Up>", lambda e: self._run(lambda: self._navigate_projects(-1)))
+        self.root.bind("<Down>", lambda e: self._run(lambda: self._navigate_projects(1)))
+        self.root.bind("<Return>", lambda e: self._run(self._activate_selected))
+    
+    @staticmethod
+    def _run(action):
+        """Run a shortcut action and swallow the key event."""
+        action()
+        return "break"
     
     # ==================== Data Loading ====================
     
@@ -313,9 +368,31 @@ class ProdexApp:
     def _on_project_double_click(self, project: Project):
         self._open_in_editor(project)
     
+    def _on_project_open(self, project: Project):
+        """Open a project from its card action button."""
+        self._open_in_editor(project)
+    
     def _on_view_mode_change(self, mode: str):
         """Persist mainbar view mode so it survives UI rebuilds."""
         self.view_mode = mode
+        self._view_mode_var.set(mode)
+        set_setting("view_mode", mode)
+        self.sidebar.set_view_mode(mode)
+    
+    def _set_view_mode(self, mode: str):
+        """Switch between list and grid view (sidebar toggle / View menu)."""
+        self.view_mode = mode
+        self._view_mode_var.set(mode)
+        set_setting("view_mode", mode)
+        self.sidebar.set_view_mode(mode)
+        self.mainbar.set_view_mode(mode)
+    
+    def _set_grid_columns(self, columns: int):
+        """Set the number of grid columns (View > Grid)."""
+        self.grid_columns = int(columns)
+        self._grid_cols_var.set(str(self.grid_columns))
+        set_setting("grid_columns", str(self.grid_columns))
+        self.mainbar.set_grid_columns(self.grid_columns)
     
     # ==================== Actions ====================
     
@@ -466,6 +543,7 @@ class ProdexApp:
     def _set_theme(self, theme: str):
         from app.ui.theme import apply_theme
         self.theme = theme
+        self._theme_var.set(theme)
         self.style = apply_theme(self.root, theme)
         self.colors = get_colors(self.style)
         self._refresh_all()
@@ -473,6 +551,7 @@ class ProdexApp:
     def _set_language(self, lang: str):
         """Set app language and save to db."""
         self.lang = lang
+        self._lang_var.set(lang)
         set_language(lang)
         set_language_setting(lang)
         self._rebuild_ui()

@@ -42,8 +42,18 @@ Prodex (Proyek Index) - Desktop application for project management with dynamic 
   warning/info. Hex values converted from Bootstrap's OKLCH tokens.
   See: https://getbootstrap.com/docs/6.0/customize/color-modes/
 - **Components**: Cards follow Bootstrap's card component
-  (https://getbootstrap.com/docs/6.0/components/card/); list view = card rows, grid view = responsive card grid
+  (https://getbootstrap.com/docs/6.0/components/card/)
+  - **List view** = horizontal **card row** (`.card.card-row`): leading icon, card body
+    (title / subtitle / badges), action group on the trailing edge
+  - **Grid view** = **grid rows** (`.row.row-cols-N`): N equal-width columns per row,
+    each card fills its column so a row's cards share one height (`.h-100`)
+  - Cards have no fixed width: they fill the parent column (`.card` has no default width)
 - **Category colors**: consistent hashing per category key (MD5 → hue)
+- **Ghost buttons**: never set a ttk background to `"transparent"` - it is not a Tk
+  color and clam silently collapses the button to a few pixels. Use the background
+  color of the surface the button sits on instead (see `theme.py`).
+- **Unicode icons**: supplementary-plane characters need 8-digit `\U` escapes
+  (`"\u1F4C1"` parses as `U+1F4C` + `"1"` and renders as garbage).
 - **Elevation**: Layered surfaces, subtle shadows
 - **Motion**: Reactive, direct, context-appropriate
 - **Geometry**: Rounded corners (6-8px), consistent sizing
@@ -74,8 +84,10 @@ apps/prodex/
 │   │   ├── color.py     # Color utilities (consistent hashing, lighten/darken)
 │   │   ├── theme.py     # Apple HIG + Fluent 2 design system
 │   │   ├── components.py # Reusable UI components
+│   │   ├── sidebar.py   # Search + view toggle + category badges
+│   │   ├── mainbar.py   # Project cards (list card-row / grid)
 │   │   └── windows.py   # Main ProdexApp window
-│   └── tests/           # Test suite (132 tests)
+│   └── tests/           # Test suite (269 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -86,8 +98,39 @@ apps/prodex/
 │       ├── test_database.py
 │       ├── test_components.py
 │       ├── test_windows.py
+│       ├── test_sidebar.py
+│       ├── test_mainbar.py
+│       ├── test_view_layout.py
+│       ├── test_theme_switching.py
+│       ├── test_import_folder.py
+│       ├── test_i18n.py
+│       ├── test_integration.py
 │       └── test_business_logic.py
 ```
+
+## Layout Rules
+
+- **Sidebar** (`app/ui/sidebar.py`) - view toggle (top, above search) → search box →
+  active filters → category badges → stats. No toolbar, no project content.
+  Category badges show only the **value** (the key is the group label) and wrap
+  onto multiple rows with `FlowFrame` - the sidebar is only 240px wide.
+- **Mainbar** (`app/ui/mainbar.py`) - project cards **only**. No view buttons, no
+  content buttons, no heading. The scrollable frame (`Mainbar.canvas` window item) must
+  follow the canvas width, otherwise cards collapse to their natural width.
+- **View state** lives in `ProdexApp` (`view_mode`, `grid_columns`) and is persisted in
+  the `settings` table, so it survives UI rebuilds (language switch) and restarts.
+- Menu radio groups (theme / language / view mode / grid columns) must share a
+  `StringVar`; passing only `command` leaves the entry without a selection indicator.
+- Category badges (sidebar values and card chips) live in a `FlowFrame` so they wrap
+  onto a new row instead of being clipped by a narrow column.
+- **ttk widgets are not `tk.Frame`/`tk.Widget` subclasses** in this Python: use
+  `widget.winfo_class()` (or the ttk class itself) when filtering widgets. An
+  `isinstance(w, tk.Frame)` check silently returns False and turns a test into a
+  vacuous pass.
+- **Tests never touch the user's database**: `app/tests/__init__.py` redirects the
+  XDG directories to a throwaway folder *before* `config` is imported (config builds
+  the DB path from `XDG_DATA_HOME`). Any test that reads/writes the real DB is a
+  regression - see `test_config.py::test_tests_use_an_isolated_database`.
 
 ## Database Schema (Simplified)
 - **projects**: id, name, path, description, is_pinned, is_archived, last_opened_at, created_at, updated_at
@@ -104,7 +147,12 @@ apps/prodex/
 5. **Category Filtering** - OR within key, AND across keys (e.g., `database:sqlite` AND `language:python`)
 6. **Recent Projects** - Track last opened
 7. **IDE Integration** - Open in Sublime Text / Sublime Merge / VS Code / Terminal
-8. **Keyboard Shortcuts** - ⌘N New, ⌘F Search, ⌘O Open, ⌘P Pin, ⌘Del Archive, etc.
+8. **List/Grid views** - view toggle in the sidebar; grid columns configurable via
+   `View > Grid` (3/4/6/8), persisted in the `settings` table
+9. **Keyboard Shortcuts** - ⌘N Import, ⌘F Search, ⌘O Open, ⌘P Pin, ⌘Del Archive, etc.
+   Every accelerator shown in the menu bar must have a matching key binding
+   (`shortcut_mod()` in `windows.py` provides the platform modifier: Cmd on
+   macOS, Ctrl elsewhere).
 
 ## Development Commands
 ```bash
@@ -113,13 +161,14 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (132 tests)
+# Run tests (269 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color
 python -m app.tests.test_theme
 python -m app.tests.test_components
 python -m app.tests.test_windows
+python -m app.tests.test_view_layout
 python -m app.tests.test_business_logic
 
 # Or with pytest

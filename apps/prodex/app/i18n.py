@@ -33,6 +33,13 @@ TRANSLATIONS = {
         
         # View menu
         "view_toggle_sidebar": "Toggle Sidebar",
+        "view_list_view": "List View",
+        "view_grid_view": "Grid View",
+        "view_grid_columns": "Grid",
+        "view_grid_3": "3 Columns",
+        "view_grid_4": "4 Columns",
+        "view_grid_6": "6 Columns",
+        "view_grid_8": "8 Columns",
         "view_light_mode": "Light Mode",
         "view_dark_mode": "Dark Mode",
         "view_system": "System",
@@ -45,7 +52,6 @@ TRANSLATIONS = {
         "project_archive": "Archive",
         "project_delete": "Delete",
         "project_edit_categories": "Edit Categories...",
-        "project_open_reveal": "Open in File Explorer",
         
         # Help menu
         "help_language": "Language",
@@ -56,35 +62,21 @@ TRANSLATIONS = {
         
         # Sidebar
         "search_placeholder": "Search ...",
-        "sidebar_categories": "Categories",
         "sidebar_active_filters": "Active Filters",
         "sidebar_clear_all": "Clear All",
-        "sidebar_show_archived": "Show Archived",
-        "sidebar_pinned_only": "Pinned Only",
-        "sidebar_sort_recent": "Recent",
-        "sidebar_sort_name_asc": "Name (A-Z)",
-        "sidebar_sort_name_desc": "Name (Z-A)",
-        "sidebar_sort_group": "Group",
         "sidebar_stats": "{projects} projects | {keys} keys | {values} values",
         
         # Content
         "content_no_projects": "No Projects",
         "content_no_projects_msg": "Import a folder to get started",
-        "content_new_project": "New Project",
-        "content_add_folder": "Add Folder",
-        "content_import_folder": "Import Folder",
-        "content_manage_categories": "Manage Categories",
-        "content_projects_count": "{count} projects",
-        "content_pinned": "Pinned",
-        "content_archived": "Archived",
         
         # Dialogs
+        "dialog_import_projects": "Import Projects",
         "dialog_add_project": "Add Project",
         "dialog_edit_project": "Edit Project",
         "dialog_manage_categories": "Manage Categories",
-        "dialog_import_projects": "Import Projects",
         "dialog_category_keys_values": "Category Keys & Values",
-        "dialog_select_folders": "Select folders to import:",
+        "dialog_select_directory": "Select Project Directory",
         "dialog_name": "Name",
         "dialog_path": "Path",
         "dialog_categories": "Categories (key:value)",
@@ -92,28 +84,20 @@ TRANSLATIONS = {
         "dialog_browse": "Browse...",
         "dialog_cancel": "Cancel",
         "dialog_save": "Save",
-        "dialog_import": "Import",
         "dialog_close": "Close",
-        "dialog_move_group": "Move to Group",
-        "dialog_select_group": "Select group:",
 
         # Actions
         "action_open": "Open in editor",
+        "action_more": "More actions",
         "action_filter_by": "Filter by {category}",
-        "action_edit": "Edit",
-        "action_delete": "Delete",
-        "action_pin": "Pin",
-        "action_unpin": "Unpin",
         
         # Messages
         "msg_confirm_delete_project": "Permanently delete '{name}'? This cannot be undone.",
         "msg_confirm_archive_project": "Archive '{name}'?",
-        "msg_confirm_delete_group": "Delete this group? Projects will be moved to Inbox.",
         "msg_error_open_project": "Could not open project: {error}",
         "msg_error_open_terminal": "Could not open terminal: {error}",
         "msg_error_open_merge": "Could not open Sublime Merge: {error}",
         "msg_sublime_not_found": "Sublime Merge not found. Set path in Preferences.",
-        "msg_no_projects_found": "No project folders found in selected directory.",
         "msg_failed_import": "Failed to import {folder}: {error}",
         "msg_preferences_soon": "Preferences dialog coming soon!",
         
@@ -152,8 +136,6 @@ Database: SQLite
         "status_ready": "Ready",
         "status_showing": "Showing {count} projects",
         "status_filters": "Filters: {filters}",
-        "status_group": "Group: {name}",
-        "status_tags": "Tags: {tags}",
         "status_search": "Search: {query}",
     },
     
@@ -181,6 +163,13 @@ Database: SQLite
         
         # View menu
         "view_toggle_sidebar": "Tampilkan/Sembunyikan Sidebar",
+        "view_list_view": "Tampilan Daftar",
+        "view_grid_view": "Tampilan Grid",
+        "view_grid_columns": "Grid",
+        "view_grid_3": "3 Kolom",
+        "view_grid_4": "4 Kolom",
+        "view_grid_6": "6 Kolom",
+        "view_grid_8": "8 Kolom",
         "view_light_mode": "Mode Terang",
         "view_dark_mode": "Mode Gelap",
         "view_system": "Sistem",
@@ -193,7 +182,6 @@ Database: SQLite
         "project_archive": "Arsipkan",
         "project_delete": "Hapus",
         "project_edit_categories": "Sunting Kategori...",
-        "project_open_reveal": "Buka di File Explorer",
         
         # Help menu
         "help_language": "Bahasa",
@@ -204,35 +192,21 @@ Database: SQLite
         
         # Sidebar
         "search_placeholder": "Pencarian ...",
-        "sidebar_categories": "Kategori",
         "sidebar_active_filters": "Filter Aktif",
         "sidebar_clear_all": "Hapus Semua",
-        "sidebar_show_archived": "Tampilkan Arsip",
-        "sidebar_pinned_only": "Hanya Disematkan",
-        "sidebar_sort_recent": "Terbaru",
-        "sidebar_sort_name_asc": "Nama (A-Z)",
-        "sidebar_sort_name_desc": "Nama (Z-A)",
-        "sidebar_sort_group": "Grup",
         "sidebar_stats": "{projects} proyek | {keys} kunci | {values} nilai",
         
         # Content
         "content_no_projects": "Tidak Ada Proyek",
         "content_no_projects_msg": "Impor folder untuk memulai",
-        "content_new_project": "Proyek Baru",
-        "content_add_folder": "Tambah Folder",
-        "content_import_folder": "Impor Folder",
-        "content_manage_categories": "Kelola Kategori",
-        "content_projects_count": "{count} proyek",
-        "content_pinned": "Disematkan",
-        "content_archived": "Diarsipkan",
         
         # Dialogs
+        "dialog_import_projects": "Impor Proyek",
         "dialog_add_project": "Tambah Proyek",
         "dialog_edit_project": "Sunting Proyek",
         "dialog_manage_categories": "Kelola Kategori",
-        "dialog_import_projects": "Impor Proyek",
         "dialog_category_keys_values": "Kunci & Nilai Kategori",
-        "dialog_select_folders": "Pilih folder untuk diimpor:",
+        "dialog_select_directory": "Pilih Direktori Proyek",
         "dialog_name": "Nama",
         "dialog_path": "Lokasi",
         "dialog_categories": "Kategori (kunci:nilai)",
@@ -240,28 +214,20 @@ Database: SQLite
         "dialog_browse": "Telusuri...",
         "dialog_cancel": "Batal",
         "dialog_save": "Simpan",
-        "dialog_import": "Impor",
         "dialog_close": "Tutup",
-        "dialog_move_group": "Pindah ke Grup",
-        "dialog_select_group": "Pilih grup:",
 
         # Actions
         "action_open": "Buka di editor",
+        "action_more": "Aksi lainnya",
         "action_filter_by": "Filter berdasarkan {category}",
-        "action_edit": "Sunting",
-        "action_delete": "Hapus",
-        "action_pin": "Sematkan",
-        "action_unpin": "Lepas",
         
         # Messages
         "msg_confirm_delete_project": "Hapus permanen '{name}'? Tidak dapat dibatalkan.",
         "msg_confirm_archive_project": "Arsipkan '{name}'?",
-        "msg_confirm_delete_group": "Hapus grup ini? Proyek akan dipindahkan ke Inbox.",
         "msg_error_open_project": "Tidak dapat membuka proyek: {error}",
         "msg_error_open_terminal": "Tidak dapat membuka terminal: {error}",
         "msg_error_open_merge": "Tidak dapat membuka Sublime Merge: {error}",
         "msg_sublime_not_found": "Sublime Merge tidak ditemukan. Atur lokasi di Preferensi.",
-        "msg_no_projects_found": "Tidak ada folder proyek di direktori yang dipilih.",
         "msg_failed_import": "Gagal mengimpor {folder}: {error}",
         "msg_preferences_soon": "Dialog preferensi segera hadir!",
         
@@ -300,8 +266,6 @@ Database: SQLite
         "status_ready": "Siap",
         "status_showing": "Menampilkan {count} proyek",
         "status_filters": "Filter: {filters}",
-        "status_group": "Grup: {name}",
-        "status_tags": "Tag: {tags}",
         "status_search": "Pencarian: {query}",
     },
 }

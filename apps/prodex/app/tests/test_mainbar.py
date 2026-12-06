@@ -49,6 +49,31 @@ class TestMainbar(unittest.TestCase):
         mainbar.set_view_mode("list")
         self.assertEqual(mainbar.view_mode, "list")
 
+    def test_default_grid_columns(self):
+        mainbar = Mainbar(self.root, view_mode="grid")
+        self.assertEqual(mainbar.grid_columns, 3)
+
+    def test_set_grid_columns(self):
+        mainbar = Mainbar(self.root, view_mode="grid")
+        for cols in (3, 4, 6, 8):
+            mainbar.set_grid_columns(cols)
+            self.assertEqual(mainbar.grid_columns, cols)
+
+    def test_open_action_uses_on_project_open(self):
+        """The card 'open' button routes through on_project_open."""
+        opened = []
+        mainbar = Mainbar(self.root, on_project_open=lambda p: opened.append(p.name))
+        mainbar.refresh([Project(id=1, name="P1", path="/path/1")])
+        mainbar._on_project_opened(Project(id=1, name="P1", path="/path/1"))
+        self.assertEqual(opened, ["P1"])
+
+    def test_open_action_falls_back_to_double_click(self):
+        opened = []
+        mainbar = Mainbar(self.root,
+                          on_project_double_click=lambda p: opened.append(p.name))
+        mainbar._on_project_opened(Project(id=1, name="P1", path="/path/1"))
+        self.assertEqual(opened, ["P1"])
+
     def test_refresh_empty(self):
         mainbar = Mainbar(self.root)
         mainbar.refresh([])

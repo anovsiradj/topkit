@@ -5,10 +5,10 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable, Optional, Literal
 from dataclasses import dataclass
-import colorsys
 
+from app.i18n import t
 from app.ui.theme import get_colors, get_icon, Spacing, Typography, ICONS
-from app.ui.color import lighten_color, category_colors, tk_safe_bg
+from app.ui.color import category_colors, tk_safe_bg
 from app.db import Project, Category
 
 
@@ -107,6 +107,60 @@ class SearchEntry(ttk.Entry):
         self.var.set(value)
         if not value:
             self._show_placeholder()
+
+
+# ==================== Layout Components ====================
+
+class FlowFrame(ttk.Frame):
+    """Frame that lays children out left-to-right and wraps them onto a new
+    row when the next child no longer fits the available width.
+
+    The sidebar is only 240px wide, so a key with many values used to push its
+    badges out of the window. Children are placed (not packed) so every row can
+    be positioned explicitly.
+    """
+
+    def __init__(self, parent, gap: int = Spacing.xs, **kwargs):
+        super().__init__(parent, **kwargs)
+        self.gap = gap
+        self._items: list[tk.Widget] = []
+        # Height is managed explicitly - placed children do not grow the frame
+        self.pack_propagate(False)
+        self.bind("<Configure>", self._relayout)
+
+    def add(self, widget: tk.Widget):
+        """Add a child to the flow."""
+        self._items.append(widget)
+        self._relayout()
+
+    def _relayout(self, event=None):
+        width = self.winfo_width()
+        if width <= 1:
+            return
+
+        x = 0
+        y = 0
+        row_height = 0
+        for widget in self._items:
+            if widget.winfo_class() == "TLabel":
+                # A single item wider than the container wraps onto two lines
+                # instead of overflowing the window. Reset first so it can
+                # un-wrap again when the container grows.
+                widget.configure(wraplength=0)
+                if widget.winfo_reqwidth() > width:
+                    widget.configure(wraplength=max(1, width - 2))
+
+            w = widget.winfo_reqwidth()
+            h = widget.winfo_reqheight()
+            if x > 0 and x + w > width:
+                y += row_height
+                x = 0
+                row_height = 0
+            widget.place(x=x, y=y)
+            x += w + self.gap
+            row_height = max(row_height, h)
+
+        self.configure(height=y + row_height)
 
 
 class CategoryInput(ttk.Frame):
@@ -291,7 +345,7 @@ class CategoryInput(ttk.Frame):
                        padding=(Spacing.sm, Spacing.xs))
         lbl.pack(side=tk.LEFT)
         
-        btn = ttk.Button(chip, text=get_icon("close"), style="Ghost.TButton",
+        btn = ttk.Button(chip, text=get_icon("close"), style="Card.TGhost.TButton",
                         width=2, command=lambda: self._remove_chip(cat, chip))
         btn.pack(side=tk.LEFT, padx=(0, Spacing.xs))
     
@@ -335,64 +389,7 @@ class CategoryChip(ttk.Label):
         
         if on_click:
             self.bind("<Button-1>", lambda e: on_click(cat))
-            ToolTip(self, f"Click to filter by {cat}")
-
-
-class ProjectRow(ttk.Frame):
-    """Single project row in list view."""
-    def __init__(self, parent, project: Project, 
-                 on_click: Callable[[Project], None] = None,
-                 on_double_click: Callable[[Project], None] = None,
-                 on_context_menu: Callable[[Project, int, int], None] = None,
-                 **kwargs):
-        super().__init__(parent, **kwargs)
-        self.project = project
-        
-        colors = get_colors()
-        self.configure(style="TFrame")
-        
-        # Pin indicator
-        if project.is_pinned:
-            pin = ttk.Label(self, text=get_icon("pin"), foreground=colors["accent"],
-                          font=(Typography.get_font_family(), 14))
-            pin.pack(side=tk.LEFT, padx=(Spacing.md, Spacing.sm))
-        
-        # Project name
-        name_lbl = ttk.Label(self, text=project.name, style="Title.TLabel", cursor="hand2")
-        name_lbl.pack(side=tk.LEFT, padx=(0, Spacing.md), fill=tk.X, expand=True)
-        
-        # Path
-        path_lbl = ttk.Label(self, text=project.display_path, style="Caption.TLabel")
-        path_lbl.pack(side=tk.LEFT, padx=(0, Spacing.md))
-        
-        # Categories
-        cats_frame = ttk.Frame(self)
-        cats_frame.pack(side=tk.LEFT)
-        for cat in project.categories[:4]:
-            CategoryChip(cats_frame, cat).pack(side=tk.LEFT, padx=Spacing.xs)
-        if len(project.categories) > 4:
-            more = ttk.Label(cats_frame, text=f"+{len(project.categories) - 4}",
-                           style="Muted.TLabel", padding=(Spacing.sm, Spacing.xs))
-            more.pack(side=tk.LEFT, padx=Spacing.xs)
-        
-        # Actions
-        actions_frame = ttk.Frame(self)
-        actions_frame.pack(side=tk.RIGHT, padx=Spacing.md)
-        
-        open_btn = ttk.Button(actions_frame, text=get_icon("external_link"),
-                            style="Ghost.TButton", width=3,
-                            command=lambda: on_click(project) if on_click else None)
-        open_btn.pack(side=tk.LEFT, padx=Spacing.xs)
-        ToolTip(open_btn, "Open in editor")
-        
-        # Bindings
-        for widget in [self, name_lbl, path_lbl]:
-            if on_click:
-                widget.bind("<Button-1>", lambda e, p=project: on_click(p))
-            if on_double_click:
-                widget.bind("<Double-Button-1>", lambda e, p=project: on_double_click(p))
-            if on_context_menu:
-                widget.bind("<Button-3>", lambda e, p=project: on_context_menu(p, e.x_root, e.y_root))
+            ToolTip(self, t("action_filter_by", category=cat))
 
 
 class EmptyState(ttk.Frame):
@@ -460,31 +457,31 @@ class BaseDialog(tk.Toplevel):
 class ProjectDialog(BaseDialog):
     """Add/Edit project dialog."""
     def __init__(self, parent, project: Project = None, all_keys: list = None, all_values: dict = None):
-        title = "Edit Project" if project else "Add Project"
+        title = t("dialog_edit_project" if project else "dialog_add_project")
         super().__init__(parent, title, width=500, height=500)
-        
+
         self.project = project
         self.all_keys = all_keys or []
         self.all_values = all_values or {}
-        
+
         # Name
-        ttk.Label(self.main, text="Name", style="Title.TLabel").pack(anchor=tk.W)
+        ttk.Label(self.main, text=t("dialog_name"), style="Title.TLabel").pack(anchor=tk.W)
         self.name_var = tk.StringVar(value=project.name if project else "")
         ttk.Entry(self.main, textvariable=self.name_var, font=(Typography.get_font_family(), 13)).pack(
             fill=tk.X, pady=(Spacing.xs, Spacing.md))
-        
+
         # Path
-        ttk.Label(self.main, text="Path", style="Title.TLabel").pack(anchor=tk.W)
+        ttk.Label(self.main, text=t("dialog_path"), style="Title.TLabel").pack(anchor=tk.W)
         path_frame = ttk.Frame(self.main)
         path_frame.pack(fill=tk.X, pady=(Spacing.xs, Spacing.md))
-        
+
         self.path_var = tk.StringVar(value=project.path if project else "")
         ttk.Entry(path_frame, textvariable=self.path_var).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Button(path_frame, text="Browse...", style="Ghost.TButton",
+        ttk.Button(path_frame, text=t("dialog_browse"), style="Ghost.TButton",
                   command=self._browse_path).pack(side=tk.LEFT, padx=(Spacing.sm, 0))
-        
+
         # Categories
-        ttk.Label(self.main, text="Categories (key:value)", style="Title.TLabel").pack(anchor=tk.W)
+        ttk.Label(self.main, text=t("dialog_categories"), style="Title.TLabel").pack(anchor=tk.W)
         
         existing_cats = project.categories if project else []
         
@@ -500,19 +497,19 @@ class ProjectDialog(BaseDialog):
             self.cat_input.set_categories(existing_cats)
         
         # Description
-        ttk.Label(self.main, text="Description", style="Title.TLabel").pack(anchor=tk.W)
+        ttk.Label(self.main, text=t("dialog_description"), style="Title.TLabel").pack(anchor=tk.W)
         self.desc_text = tk.Text(self.main, height=4, wrap=tk.WORD,
                                 font=(Typography.get_font_family(), 13))
         self.desc_text.pack(fill=tk.X, pady=(Spacing.xs, Spacing.md))
         if project and project.description:
             self.desc_text.insert("1.0", project.description)
-        
+
         # Buttons
         btn_frame = ttk.Frame(self.main)
         btn_frame.pack(fill=tk.X, pady=(Spacing.lg, 0))
-        
-        ttk.Button(btn_frame, text="Cancel", command=self.cancel).pack(side=tk.RIGHT)
-        ttk.Button(btn_frame, text="Save", style="Accent.TButton", command=self._save).pack(side=tk.RIGHT, padx=Spacing.sm)
+
+        ttk.Button(btn_frame, text=t("dialog_cancel"), command=self.cancel).pack(side=tk.RIGHT)
+        ttk.Button(btn_frame, text=t("dialog_save"), style="Accent.TButton", command=self._save).pack(side=tk.RIGHT, padx=Spacing.sm)
         
         # Focus name field
         self.main.winfo_children()[1].focus_set()
@@ -522,7 +519,7 @@ class ProjectDialog(BaseDialog):
     
     def _browse_path(self):
         from tkinter import filedialog
-        path = filedialog.askdirectory(title="Select Project Directory")
+        path = filedialog.askdirectory(title=t("dialog_select_directory"))
         if path:
             self.path_var.set(path)
             if not self.name_var.get():
@@ -547,11 +544,11 @@ class ProjectDialog(BaseDialog):
 class CategoryDialog(BaseDialog):
     """Manage category key/values dialog."""
     def __init__(self, parent, all_categories: dict):
-        super().__init__(parent, "Manage Categories", width=400, height=500)
-        
+        super().__init__(parent, t("dialog_manage_categories"), width=400, height=500)
+
         self.all_categories = all_categories
-        
-        ttk.Label(self.main, text="Category Keys & Values", style="Title.TLabel").pack(anchor=tk.W, pady=(0, Spacing.md))
+
+        ttk.Label(self.main, text=t("dialog_category_keys_values"), style="Title.TLabel").pack(anchor=tk.W, pady=(0, Spacing.md))
         
         # List of keys with values
         canvas = tk.Canvas(self.main, highlightthickness=0, bg=get_colors()["bg_primary"])
@@ -572,12 +569,11 @@ class CategoryDialog(BaseDialog):
             values_frame.pack(side=tk.LEFT, fill=tk.X, expand=True)
             
             for value in values:
-                fg = colorsys.hsv_to_rgb(hash(key)%360/360, 0.6, 0.5)
-                fg_hex = f"#{int(fg[0]*255):02x}{int(fg[1]*255):02x}{int(fg[2]*255):02x}"
-                bg_hex = lighten_color(fg_hex, 0.12)
+                # Centralized color utility (stable MD5 hue, readable contrast)
+                fg, bg = category_colors(key)
                 lbl = ttk.Label(values_frame, text=value,
-                              foreground=fg_hex,
-                              background=bg_hex,
+                              foreground=fg,
+                              background=bg,
                               font=(Typography.get_font_family(), Typography.get_sizes()["caption"], "bold"),
                               padding=(Spacing.sm, Spacing.xs))
                 lbl.pack(side=tk.LEFT, padx=Spacing.xs)
@@ -587,7 +583,7 @@ class CategoryDialog(BaseDialog):
         
         btn_frame = ttk.Frame(self.main)
         btn_frame.pack(fill=tk.X, pady=(Spacing.lg, 0))
-        ttk.Button(btn_frame, text="Close", command=self.ok).pack(side=tk.RIGHT)
+        ttk.Button(btn_frame, text=t("dialog_close"), command=self.ok).pack(side=tk.RIGHT)
 
 
 # ==================== Context Menu ====================

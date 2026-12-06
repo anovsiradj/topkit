@@ -13,6 +13,7 @@ Built with Python + Tkinter + SQLite.
 - **Category Filtering** - OR within key, AND across keys
 - **Recent Projects** - Track and quickly access recently opened
 - **IDE Integration** - Open in Sublime Text, Sublime Merge, VS Code, Terminal
+- **List / Grid card views** - configurable grid columns (3, 4, 6, 8)
 - **Keyboard Shortcuts** - Full keyboard-driven workflow
 
 ## Screenshots
@@ -46,7 +47,7 @@ python main.py
 
 | Shortcut | Action |
 |----------|--------|
-| `⌘N` / `Ctrl+N` | New Project |
+| `⌘N` / `Ctrl+N` | Import Folder |
 | `⌘F` / `Ctrl+F` | Focus Search |
 | `⌘O` / `Ctrl+O` | Open in Editor |
 | `⌘T` / `Ctrl+T` | Open in Terminal |
@@ -55,6 +56,7 @@ python main.py
 | `⌘Shift+F` / `Ctrl+Shift+F` | Clear Filters |
 | `⌘\` / `Ctrl+\` | Toggle Sidebar |
 | `⌘,` / `Ctrl+,` | Preferences |
+| `⌘Q` / `Ctrl+Q` | Quit |
 | `↑/↓` | Navigate Projects |
 | `Enter` | Open Selected |
 | `Escape` | Clear Selection |
@@ -69,7 +71,8 @@ Categories are dynamic `key:value` pairs. Type in the sidebar filter input:
 
 ### Filtering
 
-- Click category chips in sidebar to add filters
+- Click category chips in sidebar to add filters (the badge shows the value, the key
+  heads the group - badges wrap onto multiple rows to fit the 240px sidebar)
 - OR logic for same key: `database: [sqlite, mariadb]`
 - AND logic across keys: `language:python` + `framework:django`
 - Search box filters name/description/path
@@ -77,7 +80,25 @@ Categories are dynamic `key:value` pairs. Type in the sidebar filter input:
 
 ### Importing Projects
 
-`File → Import Folder...` scans for project indicators (`.git`, `package.json`, `pyproject.toml`, etc.) and lets you bulk import.
+`File → Import Folder...` picks a folder - that folder **is** the project. No subfolder scanning, no selection dialog.
+
+### Project Cards
+
+Projects are rendered as [Bootstrap 6 cards](https://getbootstrap.com/docs/6.0/components/card/):
+
+- **List view** - horizontal card rows (`.card.card-row`): leading icon, project body, and
+  an action group (`↗` open in editor, `⋮` more actions) on the trailing edge.
+- **Grid view** - `.row.row-cols-N`: N equal-width columns per row, every card fills its
+  column so a row's cards share one height.
+- Category badges (sidebar and card) wrap onto a new row instead of being clipped when the
+  column is narrow.
+
+The view toggle sits at the **top of the sidebar, above the search box**. The grid column
+count is configurable via `View → Grid → 3 / 4 / 6 / 8 Columns` (default 3) and is
+remembered in the database.
+
+Both the selected view mode and the column count are stored in the `settings` table, so
+they survive restarts and UI rebuilds (e.g. a language switch).
 
 ## Configuration
 
@@ -107,8 +128,10 @@ prodex/
 │   │   ├── color.py     # Color utilities (hashing, lighten/darken)
 │   │   ├── theme.py     # Apple HIG + Fluent 2 design system
 │   │   ├── components.py # Reusable widgets
+│   │   ├── sidebar.py   # Sidebar: view toggle, search, category badges
+│   │   ├── mainbar.py   # Mainbar: Bootstrap project cards (list / grid)
 │   │   └── windows.py   # Main ProdexApp
-│   └── tests/           # 132 tests
+│   └── tests/           # 269 tests
 ```
 
 ### Database Schema
@@ -121,7 +144,7 @@ prodex/
 ## Testing
 
 ```bash
-# All tests (132)
+# All tests (269)
 python -m app.tests
 
 # Specific modules
@@ -130,6 +153,7 @@ python -m app.tests.test_color
 python -m app.tests.test_theme
 python -m app.tests.test_components
 python -m app.tests.test_windows
+python -m app.tests.test_view_layout
 python -m app.tests.test_business_logic
 
 # With pytest
@@ -142,9 +166,17 @@ Based on **Apple Human Interface Guidelines** + **Microsoft Fluent 2**:
 
 - 4px base spacing unit
 - System fonts (San Francisco / Segoe UI)
-- Semantic colors with light/dark mode
+- Semantic colors with light/dark mode, following **Bootstrap 6 color modes**
+  (`bg-body→1..4` elevation ramp, `fg-body→1..4` foreground ramp)
 - Consistent category colors via MD5 hash
 - Tkinter-safe color handling (no alpha in hex)
+
+### A note on ghost buttons
+
+`background="transparent"` is **not** a valid Tk color. The `clam` theme swallows
+the resulting error and collapses the ttk button to a few pixels, so every "ghost"
+/ icon button style instead uses the background color of the surface it sits on
+(`Ghost.TButton` = `bg_primary`, `Card.TGhost.TButton` = `bg_secondary`, ...).
 
 ## License
 

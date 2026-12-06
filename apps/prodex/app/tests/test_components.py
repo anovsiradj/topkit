@@ -11,12 +11,12 @@ from unittest.mock import patch, MagicMock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from app.ui.components import (
-    SearchEntry, CategoryInput, CategoryChip, ProjectRow, EmptyState,
+    SearchEntry, CategoryInput, CategoryChip, EmptyState,
     ProjectDialog, CategoryDialog, ContextMenu, ToolTip
 )
 from app.ui.color import lighten_color as _lighten_color
 from app.ui.theme import setup_theme
-from app.db import Project
+from app.tests import tolerant_grab
 
 
 class TestComponents(unittest.TestCase):
@@ -171,43 +171,6 @@ class TestCategoryChip(unittest.TestCase):
         self.assertGreater(len(bind_result), 0)
 
 
-class TestProjectRow(unittest.TestCase):
-    """Test ProjectRow component."""
-
-    def setUp(self):
-        self.root = tk.Tk()
-        self.root.withdraw()
-        from app.ui.theme import setup_theme
-        setup_theme(self.root)
-
-    def tearDown(self):
-        self.root.destroy()
-
-    def test_creation(self):
-        project = Project(
-            id=1, name="Test Project", path="/home/user/project",
-            categories=["language:python", "framework:django"]
-        )
-        row = ProjectRow(self.root, project)
-        self.assertEqual(row.project.name, "Test Project")
-
-    def test_pinned_indicator(self):
-        project = Project(id=1, name="Pinned", path="/path", is_pinned=True)
-        row = ProjectRow(self.root, project)
-        # Should have pin icon
-        children = list(row.winfo_children())
-        self.assertGreater(len(children), 0)
-
-    def test_categories_display(self):
-        project = Project(
-            id=1, name="Test", path="/path",
-            categories=["language:python", "framework:django", "runtime:deno"]
-        )
-        row = ProjectRow(self.root, project)
-        # Should have category chips
-        # Check that CategoryChip instances were created
-
-
 class TestEmptyState(unittest.TestCase):
     """Test EmptyState component."""
 
@@ -241,26 +204,102 @@ class TestDialogs(unittest.TestCase):
     def tearDown(self):
         self.root.destroy()
 
+    @tolerant_grab
     def test_base_dialog(self):
         from app.ui.components import BaseDialog
-        try:
-            dialog = BaseDialog(self.root, "Test", 300, 200)
-        except Exception:
-            # grab_set may fail on withdrawn root, skip if so
-            self.skipTest("Cannot grab on withdrawn root")
+        dialog = BaseDialog(self.root, "Test", 300, 200)
         self.assertEqual(dialog.title(), "Test")
         dialog.cancel()
 
+    @tolerant_grab
     def test_project_dialog(self):
         from app.ui.components import ProjectDialog
         dialog = ProjectDialog(self.root)
         self.assertEqual(dialog.title(), "Add Project")
         dialog.cancel()
 
+    @tolerant_grab
+    def test_project_dialog_is_localised(self):
+        """REGRESSION: the dialog labels used to be hardcoded English."""
+        from app.ui.components import ProjectDialog
+        from app.i18n import set_language
+
+        labels = []
+        for lang, expected in (("en", "Name"), ("id", "Nama")):
+            set_language(lang)
+            dialog = ProjectDialog(self.root)
+            labels = [str(w.cget("text")) for w in dialog.main.winfo_children()
+                      if w.winfo_class() == "TLabel"]
+            buttons = [str(w.cget("text")) for w in dialog.main.winfo_children()
+                       if w.winfo_class() == "TButton"]
+            nested = []
+            for child in dialog.main.winfo_children():
+                nested += [str(w.cget("text")) for w in child.winfo_children()
+                           if w.winfo_class() in ("TButton", "TLabel")]
+            self.assertIn(expected, labels + nested + buttons,
+                          f"{lang}: {labels} {buttons} {nested}")
+            self.assertEqual(dialog.title(),
+                             "Add Project" if lang == "en" else "Tambah Proyek")
+        set_language("en")
+
+    @tolerant_grab
     def test_category_dialog(self):
         from app.ui.components import CategoryDialog
         dialog = CategoryDialog(self.root, {"language": ["python", "js"]})
         self.assertEqual(dialog.title(), "Manage Categories")
+        dialog.ok()
+
+    @tolerant_grab
+    def test_category_dialog_is_localised(self):
+        """REGRESSION: dialog chrome used to be hardcoded English."""
+        from app.ui.components import CategoryDialog
+        from app.i18n import set_language
+
+        for lang, expected in (("en", "Category Keys & Values"), ("id", "Kunci & Nilai Kategori")):
+            set_language(lang)
+            dialog = CategoryDialog(self.root, {"language": ["python"]})
+            labels = [str(w.cget("text")) for w in dialog.main.winfo_children()
+                      if w.winfo_class() == "TLabel"]
+            buttons = [str(w.cget("text")) for w in dialog.main.winfo_children()
+                       if w.winfo_class() == "TButton"]
+            nested = []
+            for child in dialog.main.winfo_children():
+                nested += [str(w.cget("text")) for w in child.winfo_children()
+                           if w.winfo_class() in ("TButton", "TLabel")]
+            self.assertIn(expected, labels + nested + buttons,
+                          f"{lang}: {labels} {buttons} {nested}")
+            self.assertEqual(dialog.title(),
+                             "Manage Categories" if lang == "en" else "Kelola Kategori")
+        set_language("en")
+
+    @tolerant_grab
+    def test_category_dialog_chips_are_readable(self):
+        """REGRESSION: the dialog used inline HSV math with a saturated
+        foreground on a tint of the same hue (contrast ~1.1) and an unstable
+        hash() seed. It must use the centralized color utility."""
+        from app.ui.components import CategoryDialog
+        from app.ui.color import category_colors
+
+        dialog = CategoryDialog(self.root, {"language": ["python", "js"]})
+
+        labels = []
+
+        def collect(widget):
+            for child in widget.winfo_children():
+                if child.winfo_class() == "TLabel":
+                    labels.append(child)
+                collect(child)
+
+        collect(dialog.main)
+        chips = [lbl for lbl in labels if str(lbl.cget("text")) in ("python", "js")]
+
+        self.assertEqual(len(chips), 2, "value chips not found")
+        for chip in chips:
+            fg = str(chip.cget("foreground"))
+            bg = str(chip.cget("background"))
+            expected_fg, expected_bg = category_colors("language")
+            self.assertEqual(fg, expected_fg)
+            self.assertEqual(bg, expected_bg)
         dialog.ok()
 
 

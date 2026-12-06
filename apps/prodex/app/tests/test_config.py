@@ -107,6 +107,18 @@ class TestGlobalConfig(unittest.TestCase):
         self.assertIsInstance(db_config, DatabaseConfig)
         self.assertTrue(db_config.path.name.endswith(".db"))
 
+    def test_tests_use_an_isolated_database(self):
+        """The suite must never touch the user's real database.
+
+        ``app/tests/__init__.py`` redirects the XDG directories before
+        ``config`` is imported - if that ever stops working, the tests would
+        wipe the real project list again.
+        """
+        self.assertIn("XDG_DATA_HOME", os.environ)
+        self.assertTrue(
+            str(CONFIG.db_path).startswith(os.environ["XDG_DATA_HOME"]),
+            f"{CONFIG.db_path} is outside {os.environ['XDG_DATA_HOME']}")
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

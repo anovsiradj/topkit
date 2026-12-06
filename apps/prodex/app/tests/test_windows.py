@@ -9,10 +9,11 @@ from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from app.ui.windows import ProdexApp, main
+from app.ui.windows import ProdexApp, main, shortcut_mod
 from app.ui.theme import setup_theme
 from app.ui.components import CategoryInput
 from app.db import Project
+from app.tests import tolerant_grab
 from unittest.mock import MagicMock, patch
 
 
@@ -79,6 +80,81 @@ class TestAppShortcuts(unittest.TestCase):
         bindings = self.root.bind()
         # Check for some key bindings
         self.assertTrue(len(bindings) > 0)
+
+
+class TestAdvertisedShortcuts(unittest.TestCase):
+    """REGRESSION: menu accelerators were advertised but never bound."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        setup_theme(self.root)
+        self.app = ProdexApp(self.root)
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _accelerators(self):
+        """Every accelerator shown in the menu bar."""
+        found = []
+
+        def walk(menu):
+            for index in range(menu.index("end") + 1):
+                kind = menu.type(index)
+                if kind == "separator":
+                    continue
+                if kind == "cascade":
+                    walk(menu.nametowidget(menu.entrycget(index, "menu")))
+                    continue
+                try:
+                    accelerator = str(menu.entrycget(index, "accelerator"))
+                except tk.TclError:
+                    continue
+                if accelerator:
+                    found.append(accelerator)
+
+        walk(self.root.nametowidget(self.root.cget("menu")))
+        return found
+
+    @staticmethod
+    def _to_sequence(accelerator: str) -> str:
+        """Translate a menu accelerator into a Tk event sequence."""
+        parts = accelerator.split("+")
+        tk_mod = {"Cmd": "Command", "Ctrl": "Control"}[parts[0]]
+        key = {"\\": "backslash", ",": "comma"}.get(parts[-1], parts[-1])
+        return "<" + "-".join([tk_mod] + parts[1:-1] + [key]) + ">"
+
+    def test_accelerators_use_the_platform_modifier(self):
+        _, label = shortcut_mod()
+        accelerators = self._accelerators()
+        self.assertTrue(accelerators)
+        for accelerator in accelerators:
+            self.assertTrue(accelerator.startswith(label + "+"), accelerator)
+
+    def test_every_advertised_accelerator_is_bound(self):
+        bound = {seq.replace("-Key-", "-").lower() for seq in self.root.bind()}
+        for accelerator in self._accelerators():
+            sequence = self._to_sequence(accelerator).lower()
+            self.assertIn(sequence, bound,
+                          f"{accelerator} is advertised but not bound")
+
+    def test_new_shortcuts_invoke_their_actions(self):
+        self.root.deiconify()
+        self.root.geometry("600x400+40+40")
+        self.root.update()
+        self.root.focus_force()
+
+        mod, _ = shortcut_mod()
+        called = []
+        self.app._import_folder = lambda: called.append("import")
+        self.app._show_preferences = lambda: called.append("preferences")
+        self.app._archive_project = lambda: called.append("archive")
+
+        for sequence in (f"<{mod}-n>", f"<{mod}-comma>", f"<{mod}-Delete>"):
+            self.root.event_generate(sequence)
+            self.root.update()
+
+        self.assertEqual(called, ["import", "preferences", "archive"])
 
 
 class TestAppRefresh(unittest.TestCase):
@@ -327,6 +403,7 @@ class TestCategoryInputIntegration(unittest.TestCase):
     def tearDown(self):
         self.root.destroy()
 
+    @tolerant_grab
     def test_project_dialog_categories(self):
         from app.ui.components import ProjectDialog
         from app.db import get_all_categories, get_category_keys, get_category_values

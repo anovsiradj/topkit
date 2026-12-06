@@ -193,10 +193,11 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
                     borderwidth=2, relief="solid", bordercolor=colors["accent"])
     
     # Card typography
-    style.configure("CardTitle.TLabel", font=(family, fonts["body_strong"], "bold"),
+    style.configure("CardTitle.TLabel", font=(family, fonts["title_strong"], "bold"),
                     foreground=colors["text_primary"])
     style.configure("CardSubtitle.TLabel", font=(family, fonts["caption"]),
                     foreground=colors["text_muted"])
+    style.configure("CardIcon.TLabel", font=(family, 20), foreground=colors["accent"])
     
     # Label
     style.configure("TLabel", background=colors["bg_primary"], 
@@ -227,22 +228,60 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
         background=[("active", colors["accent_hover"]), ("pressed", colors["accent"])]
     )
     
+    # Ghost button - flat, blends into the surface it sits on.
+    #
+    # NOTE: never use "transparent" as a ttk background. Tk has no such color
+    # ("unknown color name 'transparent'"), so clam's Button.border element
+    # cannot build its 3D border and contributes no size - the button collapses
+    # to a few pixels and becomes practically unclickable. Use the real
+    # surface color of the parent instead.
     style.configure("Ghost.TButton",
-        background="transparent", foreground=colors["text_primary"],
+        background=colors["bg_primary"], foreground=colors["text_primary"],
         padding=(Spacing.sm, Spacing.xs), borderwidth=0
     )
     style.map("Ghost.TButton",
-        background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])]
+        background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])],
+        foreground=[("disabled", colors["text_muted"])]
     )
-    
-    # Accent ghost button (active toggle state)
+
+    # Selected toggle state (filled with the accent color)
     style.configure("Accent.Ghost.TButton",
-        background="transparent", foreground=colors["accent"],
+        background=colors["accent"], foreground=colors["text_inverse"],
+        font=(family, fonts["body"], "bold"),
         padding=(Spacing.sm, Spacing.xs), borderwidth=0
     )
     style.map("Accent.Ghost.TButton",
+        background=[("active", colors["accent_hover"]), ("pressed", colors["accent"])]
+    )
+
+    # Segmented toggle (sidebar view switch): inactive segment stays visible
+    style.configure("Toggle.TButton",
+        background=colors["bg_secondary"], foreground=colors["text_primary"],
+        padding=(Spacing.md, Spacing.sm), borderwidth=0
+    )
+    style.map("Toggle.TButton",
         background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])]
     )
+    style.configure("Accent.Toggle.TButton",
+        background=colors["accent"], foreground=colors["text_inverse"],
+        font=(family, fonts["body"], "bold"),
+        padding=(Spacing.md, Spacing.sm), borderwidth=0
+    )
+    style.map("Accent.Toggle.TButton",
+        background=[("active", colors["accent_hover"]), ("pressed", colors["accent"])]
+    )
+
+    # Ghost buttons living on a card surface (must match the card background)
+    for name, bg in (("Card", "bg_secondary"),
+                     ("CardHover", "bg_tertiary"),
+                     ("CardSelected", "bg_selected")):
+        style.configure(f"{name}.TGhost.TButton",
+            background=colors[bg], foreground=colors["text_secondary"],
+            padding=(Spacing.sm, Spacing.xs), borderwidth=0
+        )
+        style.map(f"{name}.TGhost.TButton",
+            background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])]
+        )
     
     style.configure("Danger.TButton",
         background=colors["error"], foreground=colors["text_inverse"],
@@ -390,6 +429,8 @@ def create_tag_style(style: ttk.Style, name: str, color: str) -> None:
 # ==================== Icon Helpers ====================
 
 # Unicode icons for cross-platform use
+# NOTE: supplementary-plane characters need the 8-digit \U escape.
+# "\u1F4C1" would be parsed as U+1F4C followed by a literal "1".
 ICONS = {
     # Navigation
     "chevron_right": "\u25B6",
@@ -403,29 +444,29 @@ ICONS = {
     "close": "\u2715",
     "check": "\u2713",
     "edit": "\u270E",
-    "delete": "\u1F5D1",
-    "search": "\u1F50D",
+    "delete": "\U0001F5D1",
+    "search": "\U0001F50D",
     "filter": "\u2699",
     "settings": "\u2699",
     "menu": "\u2630",
     "more": "\u22EE",
     
     # Items
-    "folder": "\u1F4C1",
-    "folder_open": "\u1F4C2",
-    "file": "\u1F4C4",
-    "project": "\u1F4BC",
-    "tag": "\u1F3F7",
-    "flag": "\u1F6A9",
-    "pin": "\u1F4CC",
+    "folder": "\U0001F4C1",
+    "folder_open": "\U0001F4C2",
+    "file": "\U0001F4C4",
+    "project": "\U0001F4BC",
+    "tag": "\U0001F3F7",
+    "flag": "\U0001F6A9",
+    "pin": "\U0001F4CC",
     "star": "\u2B50",
-    "archive": "\u1F5DC",
-    "inbox": "\u1F4E5",
+    "archive": "\U0001F5DC",
+    "inbox": "\U0001F4E5",
     
     # Groups
-    "personal": "\u1F464",
-    "work": "\u1F4BC",
-    "group": "\u1F465",
+    "personal": "\U0001F464",
+    "work": "\U0001F4BC",
+    "group": "\U0001F465",
     
     # Status
     "active": "\u2705",
@@ -435,9 +476,9 @@ ICONS = {
     "info": "\u2139",
     
     # IDE
-    "sublime_text": "\u1F4DD",
-    "sublime_merge": "\u1F517",
-    "vscode": "\u1F4BB",
+    "sublime_text": "\U0001F4DD",
+    "sublime_merge": "\U0001F517",
+    "vscode": "\U0001F4BB",
     "terminal": "\u2328",
     "external_link": "\u2197",
     

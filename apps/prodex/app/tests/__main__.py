@@ -23,6 +23,7 @@ if __name__ == '__main__':
         'app.tests.test_windows',
         'app.tests.test_sidebar',
         'app.tests.test_mainbar',
+        'app.tests.test_view_layout',
         'app.tests.test_import_folder',
         'app.tests.test_i18n',
         'app.tests.test_integration',
