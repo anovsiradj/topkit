@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from app.db import (
-    get_conn, create_project, update_project, delete_project, get_project,
+    get_conn, create_project, update_project, delete_project, get_project, search_pattern,
     update_project_categories, add_category, remove_category,
     record_open, get_recent_projects,
     get_stats, get_all_categories, get_category_keys, get_category_values,
@@ -51,9 +51,19 @@ class TestSchema(unittest.TestCase):
         
         expected = {
             'schema_version', 'projects', 'categories',
-            'recent_projects', 'projects_fts'
+            'recent_projects'
         }
         self.assertTrue(expected.issubset(table_names))
+        self.assertNotIn('projects_fts', table_names,
+                         "the unused FTS5 index must be dropped")
+
+    def test_fts_triggers_are_gone(self):
+        conn = get_conn()
+        triggers = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='trigger'")}
+        for name in ('projects_ai', 'projects_ad', 'projects_au'):
+            self.assertNotIn(name, triggers,
+                             f"{name} would break project writes")
 
     def test_indexes_exist(self):
         conn = get_conn()
@@ -68,15 +78,16 @@ class TestSchema(unittest.TestCase):
         }
         self.assertTrue(expected.issubset(index_names))
 
-    def test_triggers_exist(self):
+    def test_no_fts_triggers_are_left(self):
+        """The FTS sync triggers must be gone - they would raise
+        'no such table: projects_fts' on every project write."""
         conn = get_conn()
         triggers = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='trigger'"
         ).fetchall()
         trigger_names = {t[0] for t in triggers}
-        
-        expected = {'projects_ai', 'projects_ad', 'projects_au'}
-        self.assertTrue(expected.issubset(trigger_names))
+        for name in ('projects_ai', 'projects_ad', 'projects_au'):
+            self.assertNotIn(name, trigger_names)
 
     def test_views_exist(self):
         conn = get_conn()
@@ -363,39 +374,130 @@ class TestStats(unittest.TestCase):
             self.assertEqual(stats['category_keys'], 2)
 
 
-class TestFTS(unittest.TestCase):
-    """Test full-text search."""
+class TestSearch(unittest.TestCase):
+    """Test the project list search (substring, search-as-you-type)."""
 
     def setUp(self):
         conn = get_conn()
         conn.execute('DELETE FROM categories')
         conn.execute('DELETE FROM projects')
         conn.commit()
+        # fixed paths: the search also looks at `path`, and a random temp dir
+        # could accidentally match a pattern (e.g. "%a%b%")
+        self.projects_db = [
+            create_project('alpha', '/tmp/test-search/alpha',
+                           description='a python tool'),
+            create_project('beta', '/tmp/test-search/beta', description=''),
+            create_project('my-django-site', '/tmp/test-search/my-django-site'),
+            create_project('node-js', '/tmp/test-search/node-js'),
+        ]
 
-    def test_fts_on_create(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            p = create_project('Searchable Project', tmpdir, description='Searchable description')
-            projects = get_projects(search='Searchable')
-            matching = [pr for pr in projects if pr.id == p.id]
-            self.assertEqual(len(matching), 1)
+    def _names(self, term):
+        return sorted(p.name for p in get_projects(search=term))
 
-    def test_fts_on_update(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            p = create_project('Old Name', tmpdir)
-            p = update_project(p.id, name='New Name')
-            
-            projects = get_projects(search='New Name')
-            matching = [pr for pr in projects if pr.id == p.id]
-            self.assertEqual(len(matching), 1)
+    def test_exact_name(self):
+        self.assertEqual(self._names('alpha'), ['alpha'])
 
-    def test_fts_on_delete(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            p = create_project('To Delete', tmpdir)
-            delete_project(p.id, hard=True)
+    def test_partial_name_matches_while_typing(self):
+        """REGRESSION: FTS5 MATCH only matches whole tokens, so typing "a" or
+        "alp" returned nothing and the search box looked broken."""
+        self.assertEqual(self._names('alp'), ['alpha'])
+        self.assertEqual(self._names('django'), ['my-django-site'])
 
-            projects = get_projects(search='To Delete')
-            matching = [pr for pr in projects if pr.id == p.id]
-            self.assertEqual(len(matching), 0)
+    def test_substring_anywhere_in_the_name(self):
+        self.assertEqual(self._names('jango'), ['my-django-site'])
+        self.assertEqual(self._names('-js'), ['node-js'])
+
+    def test_hyphenated_names(self):
+        self.assertEqual(self._names('node-js'), ['node-js'])
+
+    def test_description_is_searched(self):
+        self.assertEqual(self._names('python tool'), ['alpha'])
+
+    def test_path_is_searched(self):
+        self.assertEqual(self._names('beta'), ['beta'])
+
+    def test_case_insensitive(self):
+        self.assertEqual(self._names('ALPHA'), ['alpha'])
+
+    def test_no_match_returns_nothing(self):
+        self.assertEqual(self._names('zzzz'), [])
+
+    def test_clearing_returns_everything(self):
+        self.assertEqual(self._names(''),
+                         sorted(p.name for p in self.projects_db))
+
+    def test_words_must_appear_in_order(self):
+        """'i b samba' -> '%i%b%samba%': every word, in order, anything between."""
+        create_project('proyek i b samba nanti', '/tmp/p/ibs')
+        create_project('samba b i', '/tmp/p/sbi')          # wrong order
+        universe = {p.name for p in self.projects_db}
+        self.assertEqual(set(self._names('i b samba')) - universe,
+                         {'proyek i b samba nanti'})
+
+    def test_multiple_spaces_collapse_into_one_wildcard(self):
+        create_project('proyek i b samba', '/tmp/p/ibs')
+        for term in ('i b samba', 'i   b  samba', '  i b   samba  '):
+            self.assertEqual(search_pattern(term), '%i%b%samba%', term)
+            universe = {p.name for p in self.projects_db}
+            self.assertEqual(set(self._names(term)) - universe,
+                             {'proyek i b samba'}, term)
+
+    def test_every_non_alphanumeric_is_a_wildcard(self):
+        # setUp already seeds a 'node-js' project
+        create_project('node js', '/tmp/p/n2')
+        create_project('node.js', '/tmp/p/n3')
+        create_project('nodejs', '/tmp/p/n4')
+        self.assertEqual(search_pattern('node-js'), '%node%js%')
+        universe = {p.name for p in self.projects_db}
+        matched = set(self._names('node-js'))
+        self.assertEqual(matched - universe, {'node js', 'node.js', 'nodejs'})
+        self.assertIn('node-js', matched)
+        # the separator is a wildcard, so all four spellings match
+
+    def test_typed_percent_is_not_a_wildcard(self):
+        """A typed '%' must not swallow the rest of the pattern."""
+        create_project('cpu 100 percent', '/tmp/p/cpu')
+        create_project('100%', '/tmp/p/hundred')
+        self.assertEqual(search_pattern('100%'), '%100%')
+        universe = {p.name for p in self.projects_db}
+        self.assertEqual(set(self._names('100%')) - universe,
+                         {'100%', 'cpu 100 percent'})
+
+    def test_underscore_is_a_separator(self):
+        create_project('a_b', '/tmp/p/ab')
+        create_project('axb', '/tmp/p/axb')
+        self.assertEqual(search_pattern('a_b'), '%a%b%')
+        # 'a' then 'b' in order. Only assert about the rows this test created -
+        # a seeded row's *path* can legitimately match too ('/tmp/.../beta').
+        universe = {p.name for p in self.projects_db}
+        matched = set(self._names('a_b'))
+        self.assertEqual(matched - universe, {'a_b', 'axb'})
+
+    def test_punctuation_only_search_shows_everything(self):
+        for term in ('%', '_', '{}', '   ', '', '+++'):
+            self.assertEqual(search_pattern(term), '', repr(term))
+            self.assertEqual(len(self._names(term)), 4, term)
+
+    def test_unicode_letters_are_literal(self):
+        create_project('wéb ünïcode', '/tmp/p/uni')
+        self.assertEqual(self._names('wéb'), ['wéb ünïcode'])
+
+    def test_odd_terms_never_crash(self):
+        """Terms that used to be FTS5 syntax errors."""
+        for term in ('c++', '"unclosed', 'col:x', '(alpha', 'a - b', '-alpha',
+                     '{}', '%', '_', 'AND', '*'):
+            self.assertIsInstance(self._names(term), list, f"term {term!r}")
+
+
+class TestSearchLegacyTerms(unittest.TestCase):
+    """Search terms that used to be FTS5 syntax errors (the index is gone)."""
+
+    def setUp(self):
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
 
     def test_search_with_fts_operators_does_not_crash(self):
         """REGRESSION: the search string went straight into FTS5 MATCH, where

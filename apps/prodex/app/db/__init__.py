@@ -1,6 +1,7 @@
 """Prodex Database - Simplified with dynamic key:val categories."""
 
 from __future__ import annotations
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,6 +13,17 @@ from config import get_db_config, CONFIG
 
 
 # ==================== Schema ====================
+
+# Removed: the FTS5 index (projects_fts) and its three sync triggers. The list
+# query searches with LIKE now, so the index was unused - and its triggers cost
+# a write on every INSERT/UPDATE/DELETE. Dropping the triggers first is required:
+# leaving them behind would break every project write ("no such table").
+_DROP_FTS_SQL = """
+DROP TRIGGER IF EXISTS projects_ai;
+DROP TRIGGER IF EXISTS projects_ad;
+DROP TRIGGER IF EXISTS projects_au;
+DROP TABLE IF EXISTS projects_fts;
+"""
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
@@ -62,30 +74,6 @@ CREATE TABLE IF NOT EXISTS recent_projects (
     project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
     opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-
--- Full-text search
-CREATE VIRTUAL TABLE IF NOT EXISTS projects_fts USING fts5(
-    name, description, path,
-    content='projects', content_rowid='id',
-    tokenize='porter unicode61'
-);
-
-CREATE TRIGGER IF NOT EXISTS projects_ai AFTER INSERT ON projects BEGIN
-    INSERT INTO projects_fts(rowid, name, description, path)
-    VALUES (new.id, new.name, new.description, new.path);
-END;
-
-CREATE TRIGGER IF NOT EXISTS projects_ad AFTER DELETE ON projects BEGIN
-    INSERT INTO projects_fts(projects_fts, rowid, name, description, path)
-    VALUES ('delete', old.id, old.name, old.description, old.path);
-END;
-
-CREATE TRIGGER IF NOT EXISTS projects_au AFTER UPDATE ON projects BEGIN
-    INSERT INTO projects_fts(projects_fts, rowid, name, description, path)
-    VALUES ('delete', old.id, old.name, old.description, old.path);
-    INSERT INTO projects_fts(rowid, name, description, path)
-    VALUES (new.id, new.name, new.description, new.path);
-END;
 
 -- Views
 CREATE VIEW IF NOT EXISTS v_projects_detailed AS
@@ -181,9 +169,11 @@ def get_conn() -> sqlite3.Connection:
 
 
 def _init_db() -> None:
-    """Initialize schema."""
+    """Initialize schema (and migrate old databases)."""
     conn = get_conn()
     conn.executescript(SCHEMA_SQL)
+    conn.commit()
+    conn.executescript(_DROP_FTS_SQL)
     conn.commit()
 
 
@@ -201,16 +191,26 @@ def tx():
 
 # ==================== Projects ====================
 
-def _fts_escape(term: str) -> str:
-    """Escape a user term for an FTS5 ``MATCH`` query.
+def search_pattern(term: str) -> str:
+    r"""Turn a search term into a LIKE pattern.
 
-    The MATCH argument is an FTS5 *expression*, not a literal: ``-`` is the NOT
-    operator, ``:`` starts a column filter, ``(``/``"``/``+`` are syntax - so
-    typing "node-js" (or "c++", "col:x", an unbalanced quote...) in the search
-    box raised OperationalError and blanked the window. Wrapping the term in
-    double quotes makes it a single phrase; an embedded quote is doubled.
+    Letters and digits must match literally; **every other character** (spaces,
+    `-`, `_`, `%`, `.`, punctuation, any unicode symbol) becomes a single ``%``,
+    and runs of them collapse:
+
+        "i b samba"   -> "%i%b%samba%"
+        "node-js"     -> "%node%js%"     (also matches "node js", "node.js")
+        "c++"         -> "%c%"
+        "  a   b  "   -> "%a%b%"
+
+    Because the pattern is built only from alphanumeric runs plus our own ``%``,
+    a typed ``%`` or ``_`` can never leak in as a wildcard - no ESCAPE clause
+    needed. An all-punctuation term returns "" (no filter, i.e. show all).
     """
-    return '"' + term.replace('"', '""') + '"'
+    words = re.findall(r"[^\W_]+", term)     # alphanumeric runs (unicode aware)
+    if not words:
+        return ""
+    return "%" + "%".join(words) + "%"
 
 
 def get_projects(
@@ -230,8 +230,16 @@ def get_projects(
     if pinned_only:
         where.append("p.is_pinned = 1")
     if search:
-        where.append("p.id IN (SELECT rowid FROM projects_fts WHERE projects_fts MATCH ?)")
-        params.append(_fts_escape(search))
+        # Substring search across name/description/path, one LIKE per column.
+        # Every word must appear in order, with anything in between, and every
+        # non-alphanumeric character is a wildcard - see search_pattern().
+        # FTS5 MATCH could not do this (whole tokens only, so the box looked
+        # broken while typing) and its argument is an FTS5 *expression* -
+        # LIKE is parameterized and never raises.
+        pattern = search_pattern(search)
+        if pattern:
+            where.append("(p.name LIKE ? OR p.description LIKE ? OR p.path LIKE ?)")
+            params.extend([pattern] * 3)
     
     # Category filtering: for each key, project must have at least one matching value
     if category_filter:

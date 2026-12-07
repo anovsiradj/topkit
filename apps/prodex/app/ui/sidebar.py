@@ -152,9 +152,16 @@ class Sidebar:
     
     def refresh_filters(self):
         """Refresh active filters display."""
-        for widget in self.filters_frame.winfo_children():
-            widget.destroy()
-        
+        # Rebuild the section instead of emptying it: a frame whose children
+        # were destroyed keeps the height of its last content (Tk never shrinks
+        # a frame's requested size), which used to leave a gap between the
+        # search box and the category badges after the filters were cleared.
+        if self.filters_frame.winfo_manager():
+            self.filters_frame.destroy()
+        self.filters_frame = ttk.Frame(self.parent)
+        self.filters_frame.pack(fill=tk.X, padx=Spacing.md,
+                                before=self.categories_frame)
+
         if not self.category_filter:
             return
         

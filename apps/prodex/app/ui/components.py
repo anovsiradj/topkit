@@ -25,14 +25,19 @@ class ToolTip:
         widget.bind("<Enter>", self._schedule)
         widget.bind("<Leave>", self._hide)
         widget.bind("<ButtonPress>", self._hide)
+        # A badge can be destroyed (sidebar refresh) while the tip is pending
+        widget.bind("<Destroy>", self._unschedule)
     
     def _schedule(self, event=None):
         self._unschedule()
         self.id = self.widget.after(self.delay, self._show)
     
-    def _unschedule(self):
+    def _unschedule(self, event=None):
         if self.id:
-            self.widget.after_cancel(self.id)
+            try:
+                self.widget.after_cancel(self.id)
+            except tk.TclError:
+                pass          # widget already gone
             self.id = None
     
     def _show(self):
@@ -164,157 +169,228 @@ class FlowFrame(ttk.Frame):
 
 
 class CategoryInput(ttk.Frame):
-    """Category input with key:value format and autocomplete."""
+    """Category input: a stretched [key][value][+] group with keyboard-driven
+    autocomplete (arrow keys + Enter/Tab, not only mouse clicks)."""
+
     def __init__(self, parent, get_keys: Callable[[], list[str]],
                  get_values: Callable[[str], list[str]],
                  on_change: Callable[[list[str]], None] = None, **kwargs):
         super().__init__(parent, **kwargs)
-        
+
         self.get_keys = get_keys
         self.get_values = get_values
         self.on_change = on_change
         self.categories: list[str] = []
         self.suggestion_window: Optional[tk.Toplevel] = None
-        
-        # Key entry (with autocomplete)
+        self._suggestions: list[str] = []
+        self._suggestion_buttons: list[ttk.Button] = []
+        self._suggestion_mode = "key"
+        self._active = -1
+        self._hide_timer: Optional[str] = None
+        # the dialog can be closed while the hide timer is pending
+        self.bind("<Destroy>", self._on_destroy)
+
+        # Input row - one group that fills the dialog; both entries share the
+        # width (uniform) and there is no ':' separator between them.
+        row = ttk.Frame(self)
+        row.pack(fill=tk.X, pady=(0, Spacing.xs))
+        row.grid_columnconfigure(0, weight=1, uniform="category")
+        row.grid_columnconfigure(1, weight=1, uniform="category")
+        row.grid_columnconfigure(2, weight=0)
+
         self.key_var = tk.StringVar()
-        self.key_entry = ttk.Entry(self, textvariable=self.key_var, width=15)
-        self.key_entry.pack(side=tk.LEFT, padx=(0, Spacing.xs))
+        self.key_entry = ttk.Entry(row, textvariable=self.key_var)
+        self.key_entry.grid(row=0, column=0, sticky="ew", padx=(0, Spacing.xs))
         self.key_entry.bind("<KeyRelease>", self._on_key_release)
         self.key_entry.bind("<FocusIn>", self._on_focus_in)
         self.key_entry.bind("<FocusOut>", self._on_focus_out)
         self.key_entry.bind("<Return>", self._on_key_return)
         self.key_entry.bind("<Tab>", self._on_key_tab)
-        
-        # Separator label
-        ttk.Label(self, text=":", style="TLabel").pack(side=tk.LEFT)
-        
-        # Value entry (with autocomplete)
+        self.key_entry.bind("<Down>", self._on_move_active)
+        self.key_entry.bind("<Up>", self._on_move_active)
+        self.key_entry.bind("<Escape>", self._on_escape)
+
         self.value_var = tk.StringVar()
-        self.value_entry = ttk.Entry(self, textvariable=self.value_var, width=15)
-        self.value_entry.pack(side=tk.LEFT, padx=(Spacing.xs, 0))
+        self.value_entry = ttk.Entry(row, textvariable=self.value_var)
+        self.value_entry.grid(row=0, column=1, sticky="ew", padx=(0, Spacing.xs))
         self.value_entry.bind("<KeyRelease>", self._on_value_release)
         self.value_entry.bind("<FocusIn>", self._on_focus_in)
         self.value_entry.bind("<FocusOut>", self._on_focus_out)
         self.value_entry.bind("<Return>", self._on_value_return)
-        self.value_entry.bind("<Escape>", lambda e: self._hide_suggestions())
-        
-        # Add button
-        ttk.Button(self, text=get_icon("plus"), style="Ghost.TButton", width=3,
-                  command=self._add_category).pack(side=tk.LEFT, padx=Spacing.xs)
-        
+        self.value_entry.bind("<Down>", self._on_move_active)
+        self.value_entry.bind("<Up>", self._on_move_active)
+        self.value_entry.bind("<Escape>", self._on_escape)
+
+        ttk.Button(row, text=get_icon("plus"), style="Ghost.TButton", width=3,
+                   command=self._add_category).grid(row=0, column=2)
+
         # Chips container
         self.chips_frame = ttk.Frame(self)
-        self.chips_frame.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=Spacing.sm)
-    
+        self.chips_frame.pack(fill=tk.X, pady=(Spacing.xs, 0))
+
+    # ==================== Suggestion list ====================
+
     def _on_key_release(self, event):
         if event.keysym in ("Return", "Tab", "Escape", "Up", "Down"):
             return
-        self._show_key_suggestions()
-    
+        self._show_suggestions("key")
+
     def _on_value_release(self, event):
         if event.keysym in ("Return", "Escape", "Up", "Down"):
             return
-        self._show_value_suggestions()
-    
-    def _show_key_suggestions(self):
-        keys = self.get_keys()
-        if not keys:
-            return
-        
+        self._show_suggestions("value")
+
+    def _show_suggestions(self, mode: str):
+        """Build the autocomplete popup for the given entry."""
+        # Cancel a pending focus-out hide first: selecting a key focuses the
+        # value entry, and the 200ms timer used to wipe the value list that
+        # had just been opened.
+        self._cancel_hide_timer()
+
+        if mode == "key":
+            keys = self.get_keys()
+            if not keys:
+                return
+            query = self.key_var.get().lower()
+            filtered = [k for k in keys if query in k.lower()]
+            anchor = self.key_entry
+        else:
+            key = self.key_var.get().strip()
+            if not key:
+                return
+            values = self.get_values(key)
+            if not values:
+                return
+            query = self.value_var.get().lower()
+            filtered = [v for v in values if query in v.lower()]
+            anchor = self.value_entry
+
         self._hide_suggestions()
-        query = self.key_var.get().lower()
-        filtered = [k for k in keys if query in k.lower()]
         if not filtered:
             return
-        
+
+        self._suggestion_mode = mode
+        self._suggestions = filtered[:10]
+        self._active = 0                       # first match is pre-selected
+
         self.suggestion_window = tk.Toplevel(self)
         self.suggestion_window.wm_overrideredirect(True)
         self.suggestion_window.wm_attributes("-topmost", True)
-        
-        x = self.key_entry.winfo_rootx()
-        y = self.key_entry.winfo_rooty() + self.key_entry.winfo_height()
-        self.suggestion_window.wm_geometry(f"+{x}+{y}")
-        
-        colors = get_colors()
+        self.suggestion_window.wm_geometry(
+            f"+{anchor.winfo_rootx()}+{anchor.winfo_rooty() + anchor.winfo_height()}")
+
         frame = ttk.Frame(self.suggestion_window, style="Card.TFrame")
         frame.pack()
-        
-        for key in filtered[:10]:
-            btn = ttk.Button(frame, text=key, style="Ghost.TButton",
-                           command=lambda k=key: self._select_key(k))
+        for index, item in enumerate(self._suggestions):
+            btn = ttk.Button(frame, text=item, style="Ghost.TButton",
+                             command=lambda i=index: self._pick(i))
             btn.pack(fill=tk.X, padx=Spacing.sm, pady=Spacing.xs)
-    
-    def _show_value_suggestions(self):
-        key = self.key_var.get().strip()
-        if not key:
+            btn.bind("<Enter>", lambda e, i=index: self._set_active(i))
+            self._suggestion_buttons.append(btn)
+        self._highlight()
+
+    def _highlight(self):
+        """Mark the active suggestion (arrow keys drive this)."""
+        for index, btn in enumerate(self._suggestion_buttons):
+            btn.configure(style="Accent.Ghost.TButton" if index == self._active
+                          else "Ghost.TButton")
+
+    def _set_active(self, index: int):
+        if 0 <= index < len(self._suggestions):
+            self._active = index
+            self._highlight()
+
+    def _on_move_active(self, event):
+        if not self._suggestions:
             return
-        values = self.get_values(key)
-        if not values:
+        step = 1 if event.keysym == "Down" else -1
+        self._set_active(self._active + step)
+        return "break"
+
+    def _select_active(self) -> bool:
+        """Select the highlighted suggestion. Returns True when one was used."""
+        if self._suggestions and 0 <= self._active < len(self._suggestions):
+            self._pick(self._active)
+            return True
+        return False
+
+    def _pick(self, index: int):
+        if not (0 <= index < len(self._suggestions)):
             return
-        
+        value = self._suggestions[index]
+        if self._suggestion_mode == "key":
+            self._select_key(value)
+        else:
+            self._select_value(value)
+
+    def _on_escape(self, event):
         self._hide_suggestions()
-        query = self.value_var.get().lower()
-        filtered = [v for v in values if query in v.lower()]
-        if not filtered:
-            return
-        
-        self.suggestion_window = tk.Toplevel(self)
-        self.suggestion_window.wm_overrideredirect(True)
-        self.suggestion_window.wm_attributes("-topmost", True)
-        
-        x = self.value_entry.winfo_rootx()
-        y = self.value_entry.winfo_rooty() + self.value_entry.winfo_height()
-        self.suggestion_window.wm_geometry(f"+{x}+{y}")
-        
-        colors = get_colors()
-        frame = ttk.Frame(self.suggestion_window, style="Card.TFrame")
-        frame.pack()
-        
-        for value in filtered[:10]:
-            btn = ttk.Button(frame, text=value, style="Ghost.TButton",
-                           command=lambda v=value: self._select_value(v))
-            btn.pack(fill=tk.X, padx=Spacing.sm, pady=Spacing.xs)
-    
+        return "break"
+
     def _hide_suggestions(self):
         if self.suggestion_window:
             self.suggestion_window.destroy()
             self.suggestion_window = None
-    
+        self._suggestions = []
+        self._suggestion_buttons = []
+        self._active = -1
+
     def _on_focus_in(self, event):
         widget = event.widget
         if widget == self.key_entry:
-            self._show_key_suggestions()
+            self._show_suggestions("key")
         elif widget == self.value_entry:
-            self._show_value_suggestions()
-    
+            self._show_suggestions("value")
+
     def _on_focus_out(self, event):
-        self.after(200, self._hide_suggestions)
-    
+        # only one hide timer may be pending, otherwise an orphaned one fires
+        # after the dialog is gone ("invalid command name")
+        self._cancel_hide_timer()
+        self._hide_timer = self.after(200, self._hide_suggestions)
+
+    def _cancel_hide_timer(self):
+        if self._hide_timer:
+            try:
+                self.after_cancel(self._hide_timer)
+            except tk.TclError:
+                pass
+            self._hide_timer = None
+
+    def _on_destroy(self, event=None):
+        """Drop the pending hide timer - it would run after the window is gone."""
+        self._cancel_hide_timer()
+
     def _on_key_return(self, event):
+        if self._select_active():
+            return "break"
         self._focus_value()
         return "break"
-    
+
     def _on_key_tab(self, event):
+        if self._select_active():
+            return "break"
         self._focus_value()
         return "break"
-    
+
     def _focus_value(self):
         self.value_entry.focus_set()
-        self._show_value_suggestions()
-    
+        self._show_suggestions("value")
+
     def _on_value_return(self, event):
+        if self._select_active():
+            return "break"
         self._add_category()
         return "break"
-    
+
     def _select_key(self, key: str):
         self.key_var.set(key)
         self._hide_suggestions()
         self._focus_value()
-    
+
     def _select_value(self, value: str):
         self.value_var.set(value)
         self._hide_suggestions()
+
     
     def _add_category(self):
         key = self.key_var.get().strip()

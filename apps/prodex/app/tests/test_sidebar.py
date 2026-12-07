@@ -80,6 +80,55 @@ class TestSidebar(unittest.TestCase):
             # Should not crash
 
 
+class TestSidebarReadjust(unittest.TestCase):
+    """REGRESSION: clearing the filters left a gap the sidebar never closed."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        # Positions are only computed for a mapped window
+        self.root.geometry("800x600+40+40")
+        self.root.deiconify()
+        setup_theme(self.root)
+        conn = get_conn()
+        conn.execute("DELETE FROM categories")
+        conn.execute("DELETE FROM projects")
+        conn.commit()
+        project = create_project("alpha", "/tmp/test-readjust/alpha")
+        add_category(project.id, "language", "python")
+        self.sidebar = Sidebar(self.root, width:=None) if False else None
+        frame = ttk.Frame(self.root, width=240)
+        frame.pack_propagate(False)
+        frame.pack(side=tk.LEFT, fill=tk.Y)
+        self.sidebar = Sidebar(frame)
+        self.root.update()
+        self.root.update_idletasks()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def test_layout_readjusts_after_clearing_filters(self):
+        sidebar = self.sidebar
+        empty_height = sidebar.filters_frame.winfo_height()
+        empty_categories_y = sidebar.categories_frame.winfo_y()
+
+        sidebar.set_filters({"language": ["python"]})
+        self.root.update()
+        shown_height = sidebar.filters_frame.winfo_height()
+        shown_categories_y = sidebar.categories_frame.winfo_y()
+        self.assertGreater(shown_height, empty_height + 20)
+        self.assertGreater(shown_categories_y, empty_categories_y + 20)
+
+        sidebar.set_filters({})            # what "Clear All" does
+        self.root.update()
+        self.assertEqual(sidebar.filters_frame.winfo_children(), [])
+        self.assertLessEqual(sidebar.filters_frame.winfo_height(),
+                             empty_height + 1,
+                             "the empty section must not keep its old height")
+        self.assertLessEqual(sidebar.categories_frame.winfo_y(),
+                             empty_categories_y + 1,
+                             "the categories must move back up")
+
+
 class TestSidebarBadgeWrapping(unittest.TestCase):
     """REGRESSION: category badges overflowed the 240px sidebar."""
 

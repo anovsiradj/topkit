@@ -42,6 +42,23 @@ def shortcut_mod() -> tuple[str, str]:
     return "Control", "Ctrl"
 
 
+def scan_git_child_folders(root: str) -> list[Path]:
+    """Immediate child folders of *root* that contain a ``.git`` directory.
+
+    ``.git`` is normally a directory; in submodules/worktrees it is a file, so
+    ``exists()`` accepts both. The root itself is never returned.
+    """
+    root_path = Path(root)
+    if not root_path.is_dir():
+        return []
+
+    found: list[Path] = []
+    for child in sorted(root_path.iterdir()):
+        if child.is_dir() and (child / ".git").exists():
+            found.append(child)
+    return found
+
+
 class ProdexApp:
     """Main Prodex application window."""
     
@@ -104,6 +121,8 @@ class ProdexApp:
         menubar.add_cascade(label=t("menu_file"), menu=file_menu)
         file_menu.add_command(label=t("file_import_folder"), accelerator=f"{mod}+N",
                              command=self._import_folder)
+        file_menu.add_command(label=t("file_bulk_import_folder"),
+                             command=self._bulk_import_folder)
         file_menu.add_separator()
         file_menu.add_command(label=t("file_manage_categories"), command=self._manage_categories)
         file_menu.add_separator()
@@ -411,7 +430,40 @@ class ProdexApp:
             print(t("msg_failed_import", folder=folder, error=e))
             return
         self._refresh_all()
-    
+
+    def _bulk_import_folder(self):
+        """Pick a root folder, then add every child folder that has .git.
+
+        One transaction per project, so a duplicate path skips that folder
+        instead of aborting the whole batch (UNIQUE constraint on path).
+        """
+        root_dir = filedialog.askdirectory(title=t("dialog_select_root_folder"))
+        if not root_dir:
+            return
+
+        folders = scan_git_child_folders(root_dir)
+        if not folders:
+            messagebox.showinfo(t("app_title"),
+                                t("msg_bulk_import_done", folder=root_dir,
+                                  total=0, added=0, skipped=0))
+            return
+
+        added = 0
+        skipped = 0
+        for folder in folders:
+            try:
+                create_project(name=folder.name, path=str(folder))
+                added += 1
+            except sqlite3.IntegrityError:
+                skipped += 1        # path already in the db
+            except Exception as e:
+                print(t("msg_failed_import", folder=folder, error=e))
+        self._refresh_all()
+
+        messagebox.showinfo(t("app_title"),
+                             t("msg_bulk_import_done", folder=root_dir,
+                               total=len(folders), added=added, skipped=skipped))
+
     def _manage_categories(self):
         all_cats = get_all_categories()
         dialog = CategoryDialog(self.root, all_cats)

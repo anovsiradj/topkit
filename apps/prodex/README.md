@@ -7,9 +7,10 @@ Built with Python + Tkinter + SQLite.
 ## Features
 
 - **Project CRUD** - Add, edit, pin, archive, delete projects
+- **Bulk Import Folder** - pick a root folder, import every child folder with `.git`
 - **Dynamic Categories** - Per-project `key:val` pairs (e.g., `language:php`, `database:sqlite`, `framework:yii2`)
 - **Multiple values per key** - e.g., `database:sqlite`, `database:mariadb` on same project
-- **Full-text Search** - SQLite FTS5 across name, description, path
+- **Search** - substring match across name, description, path (works while you type)
 - **Category Filtering** - OR within key, AND across keys
 - **Recent Projects** - Track and quickly access recently opened
 - **IDE Integration** - Open in Sublime Text, Sublime Merge, VS Code, Terminal
@@ -82,6 +83,24 @@ Categories are dynamic `key:value` pairs. Type in the sidebar filter input:
 
 `File → Import Folder...` picks a folder - that folder **is** the project. No subfolder scanning, no selection dialog.
 
+### Bulk Import Folder
+
+`File → Bulk Import Folder...` picks a **root** folder, then imports every **child folder that contains a `.git` directory** as its own project:
+
+```
+~/projects/              ← pick this
+├── prodex/      (.git)  → imported
+├── notes-api/   (.git)  → imported
+├── vendor-lib/          → skipped (no .git)
+└── README.md            → skipped (a file)
+```
+
+- Only immediate children are scanned (no recursion), and the root itself is not added.
+- `.git` may be a directory (normal clone) or a *file* (submodule/worktree) - both count.
+- Projects already in the list are skipped, one transaction per folder, so a
+  duplicate path never aborts the batch.
+- A summary dialog reports how many were added and how many already existed.
+
 ### Project Cards
 
 Projects are rendered as [Bootstrap 6 cards](https://getbootstrap.com/docs/6.0/components/card/):
@@ -121,7 +140,7 @@ prodex/
 ├── config.py            # Frozen dataclass config (XDG paths)
 ├── app/
 │   ├── db/              # Database layer (SSoT)
-│   │   ├── __init__.py  # All DB ops: projects, categories, FTS
+│   │   ├── __init__.py  # All DB ops: projects, categories, search, stats
 │   │   ├── models.py    # Project, Category dataclasses
 │   │   └── schema.py    # SQL reference
 │   ├── ui/              # UI layer
@@ -131,7 +150,7 @@ prodex/
 │   │   ├── sidebar.py   # Sidebar: view toggle, search, category badges
 │   │   ├── mainbar.py   # Mainbar: Bootstrap project cards (list / grid)
 │   │   └── windows.py   # Main ProdexApp
-│   └── tests/           # 278 tests
+│   └── tests/           # 319 tests
 ```
 
 ### Database Schema
@@ -139,12 +158,11 @@ prodex/
 - **projects**: id, name, path, description, is_pinned, is_archived, timestamps
 - **categories**: id, project_id (FK), key, value (UNIQUE project_id, key, value)
 - **recent_projects**: project_id (PK, FK), opened_at
-- **projects_fts**: FTS5 virtual table with triggers
 
 ## Testing
 
 ```bash
-# All tests (278)
+# All tests (319)
 python -m app.tests
 
 # Specific modules

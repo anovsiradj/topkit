@@ -78,34 +78,6 @@ CREATE TABLE IF NOT EXISTS recent_projects (
     opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Search index (FTS5 for full-text search)
-CREATE VIRTUAL TABLE IF NOT EXISTS projects_fts USING fts5(
-    name,
-    description,
-    path,
-    content='projects',
-    content_rowid='id',
-    tokenize='porter unicode61'
-);
-
--- Triggers to keep FTS in sync
-CREATE TRIGGER IF NOT EXISTS projects_ai AFTER INSERT ON projects BEGIN
-    INSERT INTO projects_fts(rowid, name, description, path)
-    VALUES (new.id, new.name, new.description, new.path);
-END;
-
-CREATE TRIGGER IF NOT EXISTS projects_ad AFTER DELETE ON projects BEGIN
-    INSERT INTO projects_fts(projects_fts, rowid, name, description, path)
-    VALUES ('delete', old.id, old.name, old.description, old.path);
-END;
-
-CREATE TRIGGER IF NOT EXISTS projects_au AFTER UPDATE ON projects BEGIN
-    INSERT INTO projects_fts(projects_fts, rowid, name, description, path)
-    VALUES ('delete', old.id, old.name, old.description, old.path);
-    INSERT INTO projects_fts(rowid, name, description, path)
-    VALUES (new.id, new.name, new.description, new.path);
-END;
-
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_projects_group ON projects(group_id);
 CREATE INDEX IF NOT EXISTS idx_projects_pinned ON projects(is_pinned) WHERE is_pinned = 1;

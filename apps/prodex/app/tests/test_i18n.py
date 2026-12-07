@@ -134,5 +134,13 @@ class TestKeyContent(unittest.TestCase):
                                    f"Empty translation for {lang}/{key}")
 
 
+def tearDownModule():
+    """The language is global - restore it so test order cannot leak it."""
+    from app.i18n import set_language
+    from app.db import set_language_setting
+    set_language("en")
+    set_language_setting("en")
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -5,7 +5,6 @@ Tests cover:
 - Create/Delete/Update consistency
 - State transitions
 - Relational integrity
-- FTS sync
 - Category management (key:val)
 """
 
@@ -238,45 +237,6 @@ class TestRelationalIntegrity(unittest.TestCase):
             record_open(p.id)
             recent = get_recent_projects(limit=5)
             self.assertTrue(any(r.id == p.id for r in recent))
-
-
-class TestFtsSync(unittest.TestCase):
-    """Test FTS5 full-text search synchronization."""
-
-    def setUp(self):
-        """Clean up before each test."""
-        conn = get_conn()
-        conn.execute('DELETE FROM categories')
-        conn.execute('DELETE FROM projects')
-        conn.commit()
-
-    def test_fts_sync_on_create(self):
-        """FTS index updated on project creation."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            p = create_project('Searchable Project', tmpdir, description='Searchable description')
-            projects = get_projects(search='Searchable')
-            matching = [pr for pr in projects if pr.id == p.id]
-            self.assertEqual(len(matching), 1)
-
-    def test_fts_sync_on_update(self):
-        """FTS index updated on project update."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            p = create_project('Old Name', tmpdir)
-            p = update_project(p.id, name='New Name')
-            
-            projects = get_projects(search='New Name')
-            matching = [pr for pr in projects if pr.id == p.id]
-            self.assertEqual(len(matching), 1)
-
-    def test_fts_sync_on_delete(self):
-        """FTS index cleaned up on project hard delete."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            p = create_project('To Delete', tmpdir)
-            delete_project(p.id, hard=True)
-            
-            projects = get_projects(search='To Delete')
-            matching = [pr for pr in projects if pr.id == p.id]
-            self.assertEqual(len(matching), 0)
 
 
 class TestCategoryQueries(unittest.TestCase):

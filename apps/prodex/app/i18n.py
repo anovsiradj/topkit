@@ -22,6 +22,7 @@ TRANSLATIONS = {
         
         # File menu
         "file_import_folder": "Import Folder...",
+        "file_bulk_import_folder": "Bulk Import Folder...",
         "file_preferences": "Preferences...",
         "file_quit": "Quit",
         "file_manage_categories": "Manage Categories...",
@@ -71,6 +72,7 @@ TRANSLATIONS = {
         
         # Dialogs
         "dialog_import_projects": "Import Projects",
+        "dialog_select_root_folder": "Select Root Folder",
         "dialog_add_project": "Add Project",
         "dialog_edit_project": "Edit Project",
         "dialog_manage_categories": "Manage Categories",
@@ -99,6 +101,8 @@ TRANSLATIONS = {
         "msg_error_open_merge": "Could not open Sublime Merge: {error}",
         "msg_sublime_not_found": "Sublime Merge not found. Set path in Preferences.",
         "msg_failed_import": "Failed to import {folder}: {error}",
+        "msg_bulk_import_done": "Found {total} folder(s) with .git in {folder}: {added} added, {skipped} already in the list.",
+        "msg_bulk_import_none": "No folder with .git found in {folder}.",
         "msg_preferences_soon": "Preferences dialog coming soon!",
         
         # Shortcuts
@@ -152,6 +156,7 @@ Database: SQLite
         
         # File menu
         "file_import_folder": "Impor Folder...",
+        "file_bulk_import_folder": "Impor Folder Massal...",
         "file_preferences": "Preferensi...",
         "file_quit": "Keluar",
         "file_manage_categories": "Kelola Kategori...",
@@ -201,6 +206,7 @@ Database: SQLite
         
         # Dialogs
         "dialog_import_projects": "Impor Proyek",
+        "dialog_select_root_folder": "Pilih Folder Root",
         "dialog_add_project": "Tambah Proyek",
         "dialog_edit_project": "Sunting Proyek",
         "dialog_manage_categories": "Kelola Kategori",
@@ -229,6 +235,8 @@ Database: SQLite
         "msg_error_open_merge": "Tidak dapat membuka Sublime Merge: {error}",
         "msg_sublime_not_found": "Sublime Merge tidak ditemukan. Atur lokasi di Preferensi.",
         "msg_failed_import": "Gagal mengimpor {folder}: {error}",
+        "msg_bulk_import_done": "Ditemukan {total} folder ber-.git di {folder}: {added} ditambahkan, {skipped} sudah ada di daftar.",
+        "msg_bulk_import_none": "Tidak ada folder ber-.git di {folder}.",
         "msg_preferences_soon": "Dialog preferensi segera hadir!",
         
         # Shortcuts

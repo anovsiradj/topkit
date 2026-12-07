@@ -468,12 +468,14 @@ class TestEditProject(unittest.TestCase):
         self.assertEqual(saved.description, 'new description')
         self.assertEqual(sorted(saved.categories), ['framework:django', 'language:go'])
 
+    @tolerant_grab
     def test_duplicate_path_is_reported_not_raised(self):
         other = create_project('beta', '/tmp/test-edit/beta')
         shown = self._edit(lambda d: d.path_var.set(other.path))
         self.assertTrue(shown, "a duplicate path must be reported")
         self.assertEqual(get_project(self.project.id).path, self.project.path)
 
+    @tolerant_grab
     def test_cancel_changes_nothing(self):
         from app.ui.windows import ProdexApp
         app = ProdexApp(self.root)

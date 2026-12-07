@@ -1,6 +1,7 @@
 """Prodex Data Access Layer - Repository pattern for SQLite operations."""
 
 from __future__ import annotations
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -309,8 +310,12 @@ class Repository:
             params.append(options.group_id)
         
         if options.search_query:
-            where_clauses.append("p.id IN (SELECT rowid FROM projects_fts WHERE projects_fts MATCH ?)")
-            params.append(options.search_query)
+            words = re.findall(r"[^\W_]+", options.search_query)
+            if words:
+                pattern = "%" + "%".join(words) + "%"
+                where_clauses.append("(p.name LIKE ? OR p.description LIKE ? "
+                                     "OR p.path LIKE ?)")
+                params.extend([pattern] * 3)
         
         if options.tag_ids:
             placeholders = ",".join("?" * len(options.tag_ids))

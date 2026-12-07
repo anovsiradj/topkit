@@ -75,7 +75,7 @@ apps/prodex/
 ├── app/
 │   ├── __init__.py
 │   ├── db/              # Database layer (tightly-coupled, SSoT)
-│   │   ├── __init__.py  # Main DB ops: projects, categories, FTS, stats
+│   │   ├── __init__.py  # Main DB ops: projects, categories, search, stats
 │   │   ├── models.py    # Project, Category dataclasses
 │   │   ├── repository.py # Repository pattern (alternative, unused)
 │   │   └── schema.py    # SQL schema reference
@@ -87,7 +87,7 @@ apps/prodex/
 │   │   ├── sidebar.py   # Search + view toggle + category badges
 │   │   ├── mainbar.py   # Project cards (list card-row / grid)
 │   │   └── windows.py   # Main ProdexApp window
-│   └── tests/           # Test suite (278 tests)
+│   └── tests/           # Test suite (319 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -103,6 +103,7 @@ apps/prodex/
 │       ├── test_view_layout.py
 │       ├── test_theme_switching.py
 │       ├── test_import_folder.py
+│       ├── test_bulk_import.py
 │       ├── test_i18n.py
 │       ├── test_integration.py
 │       └── test_business_logic.py
@@ -141,27 +142,39 @@ apps/prodex/
 - **projects**: id, name, path, description, is_pinned, is_archived, last_opened_at, created_at, updated_at
 - **categories**: id, project_id (FK), key, value, created_at (UNIQUE project_id, key, value)
 - **recent_projects**: project_id (PK, FK), opened_at
-- **projects_fts**: Virtual FTS5 table (name, description, path) with triggers
+- No `projects_fts`: the FTS5 index + its three sync triggers were dropped
+  (`_DROP_FTS_SQL` migrates existing databases) because nothing used them.
 - **Views**: v_projects_detailed (projects + concatenated categories)
 
 ## Database Rules
 - All values go through `?` placeholders; column names are built from whitelists
   only (`update_project`'s `allowed` set).
-- **User text for FTS5 must be escaped** (`app.db._fts_escape`): the `MATCH`
-  argument is an FTS5 *expression*, so `-` (NOT), `:`, `(`, `"`, `+` are syntax.
-  Raw input made the search box crash on "node-js", "c++", "col:x", unbalanced
-  quotes/parentheses. Test: `test_database.TestFTS`.
+- **Search uses LIKE, not FTS5 `MATCH`**: `MATCH` only matches whole tokens, so
+  typing "a"/"alp" found nothing (the box looked broken), and its argument is an
+  FTS5 *expression* where `-`, `:`, `(`, `"`, `+` are syntax. The pattern comes
+  from `search_pattern()`: **letters/digits are literal, every other character
+  becomes a single `%`** ("i b samba" -> `%i%b%samba%`, "node-js" -> `%node%js%`,
+  "c++" -> `%c%`), so a typed `%`/`_` can never be a wildcard and no ESCAPE
+  clause is needed. Test: `test_database.TestSearch`.
+- Dropping a table **must** drop its triggers in the same script: leaving
+  `projects_ai/ad/au` behind made every project write fail with
+  "no such table: projects_fts".
 
 ## Key Features
 1. **Project CRUD** - Add/remove/edit projects with path, description, pin, archive
 2. **Dynamic Categories** - Per-project `key:val` pairs (e.g., `language:php`, `database:sqlite`, `framework:yii2`)
 3. **Multiple values per key** - e.g., `database:sqlite`, `database:mariadb` on same project
-4. **Full-text Search** - SQLite FTS5 across name, description, path
+4. **Search** - `LIKE '%term%'` across name, description, path (`get_projects`);
+   substring matching, so partial names work while typing
 5. **Category Filtering** - OR within key, AND across keys (e.g., `database:sqlite` AND `language:python`)
 6. **Recent Projects** - Track last opened
 7. **IDE Integration** - Open in Sublime Text / Sublime Merge / VS Code / Terminal
 8. **List/Grid views** - view toggle in the sidebar; grid columns configurable via
    `View > Grid` (3/4/6/8), persisted in the `settings` table
+9. **Bulk Import Folder** - `File > Bulk Import Folder...` picks a root folder and
+   imports every immediate child folder containing `.git` (dir *or* file) as a project;
+   `scan_git_child_folders()` in `windows.py`, one `create_project()` transaction per
+   folder (a duplicate path is skipped, never fatal)
 9. **Keyboard Shortcuts** - ⌘N Import, ⌘F Search, ⌘O Open, ⌘P Pin, ⌘Del Archive, etc.
    Every accelerator shown in the menu bar must have a matching key binding
    (`shortcut_mod()` in `windows.py` provides the platform modifier: Cmd on
@@ -174,7 +187,7 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (278 tests)
+# Run tests (319 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color

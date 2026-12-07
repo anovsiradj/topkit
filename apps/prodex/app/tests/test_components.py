@@ -96,6 +96,131 @@ class TestCategoryInput(unittest.TestCase):
         )
         self.assertEqual(cat_input.get_categories(), [])
 
+    # ---------- layout: grouped + stretched, no ':' ----------
+
+    def _make(self):
+        return CategoryInput(
+            self.root,
+            get_keys=lambda: ['language', 'framework', 'database'],
+            get_values=lambda k: {'language': ['python', 'js', 'go']}.get(k, [])
+        )
+
+    def test_inputs_are_grouped_and_stretched(self):
+        cat = self._make()
+        cat.pack(fill=tk.X, padx=16)
+        self.root.update()
+        self.root.update_idletasks()
+
+        row = cat.winfo_children()[0]
+        entries = [c for c in row.winfo_children() if c.winfo_class() == "TEntry"]
+        buttons = [c for c in row.winfo_children() if c.winfo_class() == "TButton"]
+        self.assertEqual(len(entries), 2, "key + value entry")
+        self.assertEqual(len(buttons), 1, "one add button")
+
+        # no ':' separator between the two entries
+        separators = [c for c in cat.winfo_children()
+                      if c.winfo_class() == "TLabel" and str(c.cget("text")) == ":"]
+        self.assertEqual(separators, [], "the ':' separator should be gone")
+
+        # both entries share the row width
+        key_w, value_w = entries[0].winfo_width(), entries[1].winfo_width()
+        self.assertGreater(key_w, 0)
+        self.assertEqual(key_w, value_w, "entries must share the width")
+        # the add button stays compact
+        self.assertLess(buttons[0].winfo_width(), 60)
+        # chips live below the input row
+        self.assertEqual(cat.pack_slaves(), [row, cat.chips_frame],
+                         "chips must sit below the input row")
+
+    # ---------- keyboard navigation of the autocomplete ----------
+
+    class _Key:
+        def __init__(self, keysym):
+            self.keysym = keysym
+
+    def _event(self, keysym="Down", widget=None):
+        return type("E", (), {"keysym": keysym, "widget": widget})()
+
+    def test_key_autocomplete_is_keyboard_driven(self):
+        cat = self._make()
+        cat.key_entry.focus_set()
+        cat.key_var.set("lang")
+        cat._show_suggestions("key")
+        self.root.update()
+        self.assertEqual(cat._suggestions, ["language"])
+        self.assertEqual(cat._active, 0, "first match is pre-selected")
+
+        cat.key_var.set("")
+        cat._show_suggestions("key")
+        self.assertEqual(cat._suggestions, ["language", "framework", "database"])
+        cat._on_move_active(self._Key("Down"))
+        self.assertEqual(cat._active, 1)
+        cat._on_move_active(self._Key("Down"))
+        self.assertEqual(cat._active, 2, "clamps at the last item")
+        cat._on_move_active(self._Key("Up"))
+        self.assertEqual(cat._active, 1)
+
+    def test_enter_selects_the_highlighted_key(self):
+        cat = self._make()
+        cat._suggestion_mode = "key"
+        cat._show_suggestions("key")
+        cat._on_move_active(self._Key("Down"))
+        cat._on_key_return(self._event("Return", cat.key_entry))
+        self.assertEqual(cat.key_var.get(), "framework")
+        self.assertIn(cat.value_entry, (self.root.focus_get(), cat.value_entry))
+
+    def test_tab_selects_the_highlighted_key(self):
+        cat = self._make()
+        cat._show_suggestions("key")
+        cat._on_move_active(self._Key("Down"))
+        cat._on_key_tab(self._event("Tab", cat.key_entry))
+        self.assertEqual(cat.key_var.get(), "framework")
+
+    def test_enter_selects_the_highlighted_value(self):
+        cat = self._make()
+        cat.key_var.set("language")
+        cat._show_suggestions("value")
+        cat._on_move_active(self._Key("Down"))
+        cat._on_value_return(self._event("Return", cat.value_entry))
+        self.assertEqual(cat.value_var.get(), "js")
+
+    def test_selecting_a_key_keeps_the_value_suggestions_open(self):
+        """REGRESSION: the key entry's 200ms focus-out hide timer used to wipe
+        the value list that had just been opened."""
+        cat = self._make()
+        cat.key_entry.focus_set()
+        cat.key_var.set("lang")
+        cat._show_suggestions("key")
+        cat._on_key_return(self._event("Return", cat.key_entry))
+        self.root.update()
+        self.assertEqual(cat._suggestions, ["python", "js", "go"],
+                         "value suggestions must survive the focus change")
+
+    def test_escape_closes_the_list(self):
+        cat = self._make()
+        cat._show_suggestions("key")
+        cat._on_escape(self._event("Escape"))
+        self.assertEqual(cat._suggestions, [])
+        self.assertIsNone(cat.suggestion_window)
+
+    def test_only_one_hide_timer_is_pending(self):
+        cat = self._make()
+        cat._on_focus_out(self._event("FocusOut", cat.key_entry))
+        first = cat._hide_timer
+        cat._on_focus_out(self._event("FocusOut", cat.value_entry))
+        second = cat._hide_timer
+        self.assertIsNotNone(second)
+        self.assertNotEqual(first, second)
+
+    def test_destroy_cancels_the_hide_timer(self):
+        """REGRESSION: an orphaned after() fired after the dialog was closed
+        ('invalid command name ..._hide_suggestions')."""
+        cat = self._make()
+        cat._on_focus_out(self._event("FocusOut", cat.key_entry))
+        self.assertIsNotNone(cat._hide_timer)
+        cat._on_destroy()
+        self.assertIsNone(cat._hide_timer)
+
     def test_add_category(self):
         cat_input = CategoryInput(
             self.root,
@@ -196,6 +321,8 @@ class TestDialogs(unittest.TestCase):
     """Test dialog components."""
 
     def setUp(self):
+        from app.i18n import set_language
+        set_language("en")            # titles are asserted in English
         self.root = tk.Tk()
         self.root.withdraw()
         from app.ui.theme import setup_theme
