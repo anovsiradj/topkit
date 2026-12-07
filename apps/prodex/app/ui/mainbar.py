@@ -315,6 +315,8 @@ class Mainbar:
         # The binding is installed once (the 'all' tag) and _on_scroll() checks
         # where the pointer actually is.
         self.canvas.bind_all("<MouseWheel>", self._on_scroll)
+        self.canvas.bind_all("<Button-4>", self._on_scroll)
+        self.canvas.bind_all("<Button-5>", self._on_scroll)
         self._wheel_binding = "all"
 
         # Empty state
@@ -467,6 +469,8 @@ class Mainbar:
             # unbind_all() takes no funcid (see Python docs), so the whole
             # 'all' tag binding for this sequence is dropped.
             self.canvas.unbind_all("<MouseWheel>")
+            self.canvas.unbind_all("<Button-4>")
+            self.canvas.unbind_all("<Button-5>")
             self._wheel_binding = None
 
     def _over_mainbar(self, event) -> bool:
@@ -493,7 +497,16 @@ class Mainbar:
         # (sidebar, dialog, ...)
         if not self._over_mainbar(event):
             return
-        self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        # Handle both MouseWheel (Windows/macOS) and Button-4/5 (Linux)
+        if hasattr(event, 'delta') and event.delta:
+            # MouseWheel event (Windows/macOS): delta is multiples of 120
+            scroll_amount = int(-1 * (event.delta / 120))
+        elif hasattr(event, 'num') and event.num in (4, 5):
+            # Button-4 (scroll up) / Button-5 (scroll down) on Linux
+            scroll_amount = -1 if event.num == 4 else 1
+        else:
+            return
+        self.canvas.yview_scroll(scroll_amount, "units")
 
     def highlight_selected(self, project: Project):
         """Highlight the selected card (no-op when nothing is selected)."""
