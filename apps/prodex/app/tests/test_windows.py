@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from app.ui.windows import ProdexApp, main, shortcut_mod
 from app.ui.theme import setup_theme
 from app.ui.components import CategoryInput
-from app.db import Project
+from app.db import Project, get_conn, create_project, add_category, get_project
 from app.tests import tolerant_grab
 from unittest.mock import MagicMock, patch
 
@@ -414,10 +414,111 @@ class TestCategoryInputIntegration(unittest.TestCase):
             all_values[key] = get_category_values(key)
         
         dialog = ProjectDialog(self.root, all_keys=all_keys, all_values=all_values)
-        
+
         # Check category input exists
         self.assertIsInstance(dialog.cat_input, CategoryInput)
         dialog.cancel()
+
+
+class TestEditProject(unittest.TestCase):
+    """REGRESSION: 'Edit Project' > Save only persisted the categories."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        setup_theme(self.root)
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+        self.project = create_project('alpha', '/tmp/test-edit/alpha',
+                                      description='old description')
+        add_category(self.project.id, 'language', 'python')
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _edit(self, mutate):
+        """Run the real edit flow, applying a 'user' edit inside wait_window."""
+        from app.ui.windows import ProdexApp
+        app = ProdexApp(self.root)
+        project = [p for p in app.projects if p.id == self.project.id][0]
+
+        def fake_wait(dialog):
+            mutate(dialog)
+            dialog._save()
+
+        app.root.wait_window = fake_wait
+        with patch('tkinter.messagebox.showerror') as error:
+            app._edit_project_categories(project)
+            return error.called
+
+    def test_save_persists_every_field(self):
+        def mutate(dialog):
+            dialog.name_var.set('alpha-renamed')
+            dialog.path_var.set('/tmp/test-edit/alpha-renamed')
+            dialog.desc_text.delete('1.0', tk.END)
+            dialog.desc_text.insert('1.0', 'new description')
+            dialog.cat_input.set_categories(['language:go', 'framework:django'])
+
+        self._edit(mutate)
+        saved = get_project(self.project.id)
+        self.assertEqual(saved.name, 'alpha-renamed')
+        self.assertEqual(saved.path, '/tmp/test-edit/alpha-renamed')
+        self.assertEqual(saved.description, 'new description')
+        self.assertEqual(sorted(saved.categories), ['framework:django', 'language:go'])
+
+    def test_duplicate_path_is_reported_not_raised(self):
+        other = create_project('beta', '/tmp/test-edit/beta')
+        shown = self._edit(lambda d: d.path_var.set(other.path))
+        self.assertTrue(shown, "a duplicate path must be reported")
+        self.assertEqual(get_project(self.project.id).path, self.project.path)
+
+    def test_cancel_changes_nothing(self):
+        from app.ui.windows import ProdexApp
+        app = ProdexApp(self.root)
+        project = [p for p in app.projects if p.id == self.project.id][0]
+        app.root.wait_window = lambda dialog: dialog.cancel()
+        app._edit_project_categories(project)
+        self.assertEqual(get_project(self.project.id).name, 'alpha')
+
+    def test_context_menu_labels_the_edit_entry_as_a_project(self):
+        """REGRESSION: the menu said 'Edit Categories...' while the dialog
+        edits the whole project (name, path, description, categories)."""
+        from app.ui.windows import ProdexApp
+        from app.ui import components as components_module
+        from app.i18n import set_language
+
+        app = ProdexApp(self.root)
+        project = app.projects[0]
+        posted = []
+        original_show = components_module.ContextMenu.show
+
+        def capture(self, x, y):
+            posted.append(self)
+            return None                      # do not really pop it up
+
+        def command_labels(menu):
+            return [str(menu.entrycget(i, 'label'))
+                    for i in range(menu.index('end') + 1)
+                    if menu.type(i) == 'command']
+
+        components_module.ContextMenu.show = capture
+        try:
+            for lang, expected in (('en', 'Edit Project...'),
+                                   ('id', 'Sunting Proyek...')):
+                set_language(lang)
+                posted.clear()
+                app._show_project_context_menu(project, 0, 0)
+                self.assertEqual(len(posted), 1, "one context menu expected")
+                labels = command_labels(posted[0])
+                self.assertIn(expected, labels, f"{lang}: {labels}")
+                self.assertNotIn('Edit Categories...', labels)
+        finally:
+            components_module.ContextMenu.show = original_show
+            set_language('en')
+            for menu in posted:
+                menu.unpost()
 
 
 if __name__ == '__main__':

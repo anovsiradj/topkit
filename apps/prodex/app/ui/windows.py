@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import subprocess
 import os
+import sqlite3
 from pathlib import Path
 from typing import Optional, Callable
 
@@ -585,7 +586,7 @@ class ProdexApp:
             {"label": t("project_archive"), "command": lambda: self._archive_project(project)},
             {"label": t("project_delete"), "command": lambda: self._delete_project(project)},
             {"separator": True},
-            {"label": t("project_edit_categories"), "command": lambda: self._edit_project_categories(project)},
+            {"label": t("project_edit"), "command": lambda: self._edit_project_categories(project)},
         ])
         menu.show(x, y)
     
@@ -598,6 +599,18 @@ class ProdexApp:
         dialog = ProjectDialog(self.root, project=project, all_keys=all_keys, all_values=all_values)
         self.root.wait_window(dialog)
         if dialog.result:
+            # The dialog edits the whole project, not just its categories
+            try:
+                update_project(
+                    project.id,
+                    name=dialog.result["name"],
+                    path=dialog.result["path"],
+                    description=dialog.result["description"],
+                )
+            except sqlite3.IntegrityError:
+                # UNIQUE constraint on projects.path
+                messagebox.showerror(t("app_title"),
+                                     t("msg_error_duplicate_path"))
             update_project_categories(project.id, dialog.result["categories"])
             self._refresh_all()
 

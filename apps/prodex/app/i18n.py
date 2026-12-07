@@ -12,7 +12,6 @@ TRANSLATIONS = {
     "en": {
         # App
         "app_title": "Prodex",
-        "app_name": "Prodex - Proyek Index",
         
         # Menubar
         "menu_file": "File",
@@ -51,7 +50,7 @@ TRANSLATIONS = {
         "project_pin": "Pin/Unpin",
         "project_archive": "Archive",
         "project_delete": "Delete",
-        "project_edit_categories": "Edit Categories...",
+        "project_edit": "Edit Project...",
         
         # Help menu
         "help_language": "Language",
@@ -95,6 +94,7 @@ TRANSLATIONS = {
         "msg_confirm_delete_project": "Permanently delete '{name}'? This cannot be undone.",
         "msg_confirm_archive_project": "Archive '{name}'?",
         "msg_error_open_project": "Could not open project: {error}",
+        "msg_error_duplicate_path": "Another project already uses this path.",
         "msg_error_open_terminal": "Could not open terminal: {error}",
         "msg_error_open_merge": "Could not open Sublime Merge: {error}",
         "msg_sublime_not_found": "Sublime Merge not found. Set path in Preferences.",
@@ -142,7 +142,6 @@ Database: SQLite
     "id": {
         # App
         "app_title": "Prodex",
-        "app_name": "Prodex - Proyek Index",
         
         # Menubar
         "menu_file": "Berkas",
@@ -181,7 +180,7 @@ Database: SQLite
         "project_pin": "Sematkan/Lepas",
         "project_archive": "Arsipkan",
         "project_delete": "Hapus",
-        "project_edit_categories": "Sunting Kategori...",
+        "project_edit": "Sunting Proyek...",
         
         # Help menu
         "help_language": "Bahasa",
@@ -225,6 +224,7 @@ Database: SQLite
         "msg_confirm_delete_project": "Hapus permanen '{name}'? Tidak dapat dibatalkan.",
         "msg_confirm_archive_project": "Arsipkan '{name}'?",
         "msg_error_open_project": "Tidak dapat membuka proyek: {error}",
+        "msg_error_duplicate_path": "Proyek lain sudah memakai lokasi ini.",
         "msg_error_open_terminal": "Tidak dapat membuka terminal: {error}",
         "msg_error_open_merge": "Tidak dapat membuka Sublime Merge: {error}",
         "msg_sublime_not_found": "Sublime Merge tidak ditemukan. Atur lokasi di Preferensi.",
