@@ -12,7 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from app.ui.components import (
     SearchEntry, CategoryInput, CategoryChip, EmptyState,
-    ProjectDialog, CategoryDialog, ContextMenu, ToolTip
+    ProjectDialog, CategoryDialog, ContextMenu, ToolTip,
+    EllipsisLabel, WrapEllipsisLabel
 )
 from app.ui.color import lighten_color as _lighten_color
 from app.ui.theme import setup_theme
@@ -486,6 +487,121 @@ class TestContextMenu(unittest.TestCase):
         self.assertFalse(menu.winfo_ismapped(),
                          "clicking outside the popup did not dismiss it")
         menu.unpost()
+
+
+class TestEllipsisLabel(unittest.TestCase):
+    """One-line label: '...' when the text does not fit, full text on hover."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.geometry("400x200+40+40")
+        self.root.deiconify()
+        self.root.update()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _label(self, text, width):
+        parent = tk.Frame(self.root, width=width)
+        parent.pack_propagate(False)      # keep the requested width
+        parent.pack()                    # no fill: it must stay `width` wide
+        label = EllipsisLabel(parent, text=text)
+        label.pack(fill=tk.X)
+        self.root.update()
+        return label
+
+    def test_short_text_is_untouched(self):
+        label = self._label("hello", 400)
+        self.assertEqual(label.cget("text"), "hello")
+
+    def test_long_text_gets_an_ellipsis(self):
+        label = self._label("a very long line of text that cannot fit", 120)
+        self.assertTrue(label.cget("text").endswith("..."), label.cget("text"))
+        self.assertTrue(label.cget("text").startswith("a very"))
+        self.assertLess(len(label.cget("text")), len("a very long line of text that cannot fit"))
+
+    def test_full_text_is_available_on_hover(self):
+        text = "a very long line of text that cannot fit"
+        label = self._label(text, 120)
+        self.assertEqual(label.tip.text, text)
+        self.assertEqual(label.full_text, text)
+
+    def test_text_is_refitted_when_the_width_changes(self):
+        label = self._label("a very long line of text that cannot fit", 120)
+        truncated = label.cget("text")
+        label.master.configure(width=400)
+        self.root.update()
+        self.root.update_idletasks()
+        self.assertNotEqual(label.cget("text"), truncated)
+        self.assertEqual(label.cget("text"), "a very long line of text that cannot fit")
+
+    def test_hover_keeps_working_after_refit(self):
+        label = self._label("a very long line of text that cannot fit", 120)
+        label.master.configure(width=400)
+        self.root.update()
+        self.root.update_idletasks()
+        self.assertEqual(label.tip.text, "a very long line of text that cannot fit")
+
+
+class TestWrapEllipsisLabel(unittest.TestCase):
+    """Multi-line label: wraps, clamps to N lines with '...', hover shows all."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.geometry("400x300+40+40")
+        self.root.deiconify()
+        self.root.update()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    TEXT = ("one two three four five six seven eight nine ten eleven twelve "
+            "thirteen fourteen fifteen sixteen seventeen eighteen")
+
+    def _label(self, text, width, max_lines=3):
+        parent = tk.Frame(self.root, width=width)
+        parent.pack_propagate(False)      # keep the requested width
+        parent.pack()                    # no fill: it must stay `width` wide
+        label = WrapEllipsisLabel(parent, text=text, max_lines=max_lines)
+        label.pack(fill=tk.X)
+        self.root.update()
+        return label
+
+    def test_short_text_is_left_on_one_line(self):
+        label = self._label("short", 400)
+        self.assertEqual(label.cget("text"), "short")
+
+    def test_text_wraps_into_several_lines(self):
+        label = self._label(self.TEXT, 200, max_lines=10)
+        self.assertGreater(len(label.cget("text").splitlines()), 1)
+
+    def test_lines_are_clamped_to_max_lines(self):
+        label = self._label(self.TEXT, 120, max_lines=3)
+        lines = label.cget("text").splitlines()
+        self.assertLessEqual(len(lines), 3)
+        self.assertTrue(label.cget("text").rstrip().endswith("..."),
+                        label.cget("text"))
+
+    def test_every_wrapped_line_fits_the_width(self):
+        label = self._label(self.TEXT, 120, max_lines=10)
+        font = label._font
+        for line in label.cget("text").splitlines():
+            self.assertLessEqual(font.measure(line), 120, line)
+
+    def test_full_text_is_available_on_hover(self):
+        label = self._label(self.TEXT, 120)
+        self.assertEqual(label.tip.text, self.TEXT)
+        self.assertEqual(label.full_text, self.TEXT)
+
+    def test_text_is_refitted_when_the_width_changes(self):
+        label = self._label(self.TEXT, 120, max_lines=10)
+        before = label.cget("text")
+        label.master.configure(width=400)
+        self.root.update()
+        self.root.update_idletasks()
+        self.assertNotEqual(label.cget("text"), before)
+        for line in label.cget("text").splitlines():
+            self.assertLessEqual(label._font.measure(line), 400, line)
 
 
 class TestToolTip(unittest.TestCase):

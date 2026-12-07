@@ -45,9 +45,19 @@ Prodex (Proyek Index) - Desktop application for project management with dynamic 
   (https://getbootstrap.com/docs/6.0/components/card/)
   - **List view** = horizontal **card row** (`.card.card-row`): leading icon, card body
     (title / subtitle / badges), action group on the trailing edge
-  - **Grid view** = **grid rows** (`.row.row-cols-N`): N equal-width columns per row,
-    each card fills its column so a row's cards share one height (`.h-100`)
+  - **Grid view** = **grid rows** (`.row.row-cols-N`): N equal-width columns per row.
+    Every card is pinned to a **3:4 ratio (height = 3, width = 4)** (`GRID_ASPECT_RATIO`,
+    `keep_aspect_ratio()`: the cell height is recomputed from its allocated width,
+    `pack_propagate(False)` so the content cannot win, `sticky="new"` so a 1px
+    grid-rounding neighbour is not stretched out of ratio). The ratio is a hard
+    constraint - the card text has to fit inside it, which is what the
+    wrap/ellipsis is for.
   - Cards have no fixed width: they fill the parent column (`.card` has no default width)
+- **Card text fitting**: `EllipsisLabel` (one line + `...`) for title and path,
+  `WrapEllipsisLabel` (wrap, clamp to `DESCRIPTION_MAX_LINES` lines + `...`) for
+  the description. Both re-fit on every `<Configure>` (a card's width is unknown
+  at build time) and always expose the full text as a tooltip - HTML `title`
+  semantics - so hovering a truncated line shows everything.
 - **Category colors**: consistent hashing per category key (MD5 → hue)
 - **Ghost buttons**: never set a ttk background to `"transparent"` - it is not a Tk
   color and clam silently collapses the button to a few pixels. Use the background
@@ -87,7 +97,7 @@ apps/prodex/
 │   │   ├── sidebar.py   # Search + view toggle + category badges
 │   │   ├── mainbar.py   # Project cards (list card-row / grid)
 │   │   └── windows.py   # Main ProdexApp window
-│   └── tests/           # Test suite (319 tests)
+│   └── tests/           # Test suite (339 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -187,7 +197,7 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (319 tests)
+# Run tests (339 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color

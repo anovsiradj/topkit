@@ -150,7 +150,7 @@ prodex/
 │   │   ├── sidebar.py   # Sidebar: view toggle, search, category badges
 │   │   ├── mainbar.py   # Mainbar: Bootstrap project cards (list / grid)
 │   │   └── windows.py   # Main ProdexApp
-│   └── tests/           # 319 tests
+│   └── tests/           # 339 tests
 ```
 
 ### Database Schema
@@ -162,7 +162,7 @@ prodex/
 ## Testing
 
 ```bash
-# All tests (319)
+# All tests (339)
 python -m app.tests
 
 # Specific modules

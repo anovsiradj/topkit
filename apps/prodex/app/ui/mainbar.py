@@ -17,10 +17,44 @@ from typing import Callable, Optional, Literal
 from app.db import Project
 from app.i18n import t
 from app.ui.theme import get_colors, get_icon, Spacing, Typography
-from app.ui.components import CategoryChip, FlowFrame, ToolTip
+from app.ui.components import (CategoryChip, EllipsisLabel, FlowFrame,
+                                   ToolTip, WrapEllipsisLabel)
 
 
 # ==================== Card Component ====================
+
+# Grid cards keep this height:width ratio (height = 3, width = 4 -> 0.75).
+# Unlike CSS, Tk has no aspect ratio box, so the cell height is recomputed
+# from its allocated width on every resize.
+GRID_ASPECT_RATIO = 3 / 4
+
+# How many lines of description a card shows before '...' (the tooltip has it all)
+DESCRIPTION_MAX_LINES = 3
+
+
+def keep_aspect_ratio(container: tk.Widget, ratio: float):
+    """Pin a grid cell to ``width * ratio`` (height = 3, width = 4).
+
+    The ratio is a hard constraint: the cell is *always* exactly that tall, and
+    the card content has to fit inside it - which is what the wrap/ellipsis of
+    its text is for. Tk has no aspect-ratio box, so the height is recomputed
+    from the allocated width on every ``<Configure>``, and
+    ``pack_propagate(False)`` is required: without it the child's request would
+    win over the height we set (same Tk behaviour as the sidebar filters
+    frame) and the cell would just be as tall as its content.
+    """
+    container.pack_propagate(False)
+
+    def apply(event=None):
+        width = event.width if event else container.winfo_width()
+        if width <= 1:
+            return
+        height = int(round(width * ratio))
+        if container.winfo_height() != height:
+            container.configure(height=height)
+
+    container.bind("<Configure>", apply)
+    return apply
 
 class Card(ttk.Frame):
     """Bootstrap-style card component.
@@ -81,6 +115,7 @@ class Card(ttk.Frame):
 
         self._build_title(body)
         self._build_subtitle(body)
+        self._build_description(body)
         self._build_badges(body)
 
         # Bootstrap card footer: actions on the trailing edge
@@ -100,6 +135,7 @@ class Card(ttk.Frame):
 
         self._build_title(body)
         self._build_subtitle(body)
+        self._build_description(body)
         self._build_badges(body)
 
         actions = ttk.Frame(self)
@@ -117,15 +153,24 @@ class Card(ttk.Frame):
                             font=(Typography.get_font_family(), 12))
             pin.pack(side=tk.LEFT, padx=(0, Spacing.sm))
 
-        self.title_lbl = ttk.Label(header, text=self.project.name,
-                                   style="CardTitle.TLabel")
+        self.title_lbl = EllipsisLabel(header, text=self.project.name,
+                                       style="CardTitle.TLabel")
         self.title_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
     def _build_subtitle(self, parent):
         """Card subtitle - the project path."""
-        self.path_lbl = ttk.Label(parent, text=self.project.display_path,
-                                  style="CardSubtitle.TLabel")
+        self.path_lbl = EllipsisLabel(parent, text=self.project.display_path,
+                                      style="CardSubtitle.TLabel")
         self.path_lbl.pack(fill=tk.X, pady=(Spacing.xs, 0))
+
+    def _build_description(self, parent):
+        """Card text - the description. Wrapped, clamped, always readable."""
+        text = (self.project.description or "").strip()
+        if not text:
+            return
+        label = WrapEllipsisLabel(parent, text=text, max_lines=DESCRIPTION_MAX_LINES)
+        label.pack(fill=tk.X, pady=(Spacing.xs, 0))
+        return label
 
     def _build_badges(self, parent):
         """Category badges (Bootstrap badge row).
@@ -263,8 +308,14 @@ class Mainbar:
         self.scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
         self.canvas.bind("<Enter>", self._on_canvas_enter)
-        self.canvas.bind("<Leave>", self._on_canvas_leave)
         self.canvas.bind("<Destroy>", self._on_canvas_destroy)
+        # Wheel scrolling must not depend on <Enter>: the pointer that sits on a
+        # card is over a child window of the canvas, so the canvas never sees
+        # <Enter> and the wheel stayed dead until the scrollbar was touched.
+        # The binding is installed once (the 'all' tag) and _on_scroll() checks
+        # where the pointer actually is.
+        self.canvas.bind_all("<MouseWheel>", self._on_scroll)
+        self._wheel_binding = "all"
 
         # Empty state
         self.empty_state = EmptyState(self.inner)
@@ -343,7 +394,8 @@ class Mainbar:
 
         The grid manager is used for the columns so every column is exactly
         the same width, even in a partially filled last row. Cards fill their
-        column (Bootstrap ``.h-100``) so a row's cards share one height.
+        column (Bootstrap ``.h-100``) so a row's cards share one height, and
+        each column is kept at the 3:4 (height:width) aspect ratio.
         """
         cols = max(1, self.grid_columns)
 
@@ -355,10 +407,15 @@ class Mainbar:
             for j in range(cols):
                 row.grid_columnconfigure(j, weight=1, uniform="gridcol")
                 column = ttk.Frame(row)
-                column.grid(column=j, row=0, sticky="nsew", padx=Spacing.sm)
+                # "new": the cell keeps the height the aspect ratio gave
+                # it. With "nsew" the row would stretch every cell to the
+                # tallest one and the narrower ones would lose the ratio.
+                column.grid(column=j, row=0, sticky="new", padx=Spacing.sm)
 
                 idx = i + j
                 if idx >= len(self.projects):
+                    # an empty cell still reserves its column (grid alignment)
+                    keep_aspect_ratio(column, GRID_ASPECT_RATIO)
                     continue
 
                 card = Card(column, self.projects[idx], layout="column",
@@ -366,7 +423,10 @@ class Mainbar:
                             on_double_click=self._on_project_double_clicked,
                             on_context_menu=self._on_project_context_menu,
                             on_open=self._on_project_opened)
-                card.pack(fill=tk.BOTH, expand=True)
+                # place (not pack) so the card is exactly as tall as the cell:
+                # pack would let the content overflow its fixed height.
+                card.place(relx=0, rely=0, relwidth=1, relheight=1)
+                keep_aspect_ratio(column, GRID_ASPECT_RATIO)
 
     # ==================== Events ====================
 
@@ -390,10 +450,12 @@ class Mainbar:
             self.on_project_context_menu(project, x, y)
 
     def _on_canvas_enter(self, event):
-        self._wheel_binding = self.canvas.bind_all("<MouseWheel>", self._on_scroll)
+        # kept for symmetry with <Leave>; the wheel no longer depends on it
+        pass
 
     def _on_canvas_leave(self, event):
-        self._unbind_wheel()
+        # the wheel binding is permanent (see _build); nothing to do here
+        pass
 
     def _on_canvas_destroy(self, event):
         # The canvas is destroyed on every UI rebuild - drop the global wheel
@@ -407,7 +469,30 @@ class Mainbar:
             self.canvas.unbind_all("<MouseWheel>")
             self._wheel_binding = None
 
+    def _over_mainbar(self, event) -> bool:
+        """Is the pointer inside this mainbar's scrolling area?
+
+        A pointer event carries the root coordinates, so the widget under the
+        pointer is asked directly. When they are missing (or 0), fall back to
+        the current pointer position instead of silently ignoring the wheel.
+        """
+        x_root = getattr(event, "x_root", None)
+        y_root = getattr(event, "y_root", None)
+        if not x_root or not y_root:
+            x_root, y_root = self.canvas.winfo_pointerxy()
+        node = self.canvas.winfo_containing(x_root, y_root)
+        while node is not None:
+            if node in (self.canvas, self.scrollbar, self.inner,
+                        self.list_container):
+                return True
+            node = getattr(node, "master", None)
+        return False
+
     def _on_scroll(self, event):
+        # global binding: ignore the wheel while the pointer is elsewhere
+        # (sidebar, dialog, ...)
+        if not self._over_mainbar(event):
+            return
         self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
 
     def highlight_selected(self, project: Project):

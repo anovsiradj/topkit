@@ -21,8 +21,10 @@ from tkinter import ttk
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from app.ui.mainbar import Mainbar, Card
+from app.ui.mainbar import (Mainbar, Card, GRID_ASPECT_RATIO,
+                            DESCRIPTION_MAX_LINES)
 from app.ui.sidebar import Sidebar
+from app.ui.components import EllipsisLabel, WrapEllipsisLabel
 from app.ui.theme import setup_theme, ICONS
 from app.ui.color import category_colors, hex_to_rgb
 from app.db import Project, get_conn, create_project, get_setting, set_setting
@@ -337,6 +339,163 @@ class TestCardWidth(unittest.TestCase):
         self.root.update()
         # The canvas <Configure> handler keeps the window item width in sync
         self.assertEqual(mainbar.canvas.winfo_width(), mainbar.inner.winfo_width())
+
+
+class TestGridCardAspectRatio(unittest.TestCase):
+    """Grid cards are pinned to the 3:4 aspect ratio, text fits inside."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.geometry("1200x800+40+40")
+        self.root.deiconify()          # the ratio needs real geometry
+        setup_theme(self.root)
+        self.mainbar = Mainbar(self.root, view_mode="grid", grid_columns=3)
+        self.long_name = ("project-with-an-extremely-long-name-that-cannot-"
+                          "possibly-fit-anywhere-at-all")
+        self.long_desc = ("This is a very long description that keeps going and "
+                          "going so that it has to wrap across several lines and "
+                          "still not fit inside the card.")
+        self.projects = [
+            Project(id=1, name=self.long_name,
+                    path="/tmp/a/very/deeply/nested/directory/structure/that/keeps/going",
+                    description=self.long_desc),
+            Project(id=2, name="short one", path="/tmp/2", description="short"),
+        ]
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _cards(self):
+        return list(self.mainbar._all_cards())
+
+    def _cells(self):
+        cells = []
+        for row in self.mainbar.inner.winfo_children():
+            if row.winfo_class() != "TFrame" or row is self.mainbar.empty_state:
+                continue
+            cells.extend(row.winfo_children())
+        return cells
+
+    def test_every_card_keeps_the_ratio(self):
+        self.mainbar.refresh(self.projects)
+        self.root.update()
+        for card in self._cards():
+            width, height = card.winfo_width(), card.winfo_height()
+            self.assertAlmostEqual(height, width * GRID_ASPECT_RATIO, delta=1,
+                                   msg=f"{width}x{height} is not 3:4")
+
+    def test_ratio_survives_every_column_count(self):
+        for cols in (3, 4, 6, 8):
+            self.mainbar.set_grid_columns(cols)
+            self.root.update()
+            for card in self._cards():
+                width, height = card.winfo_width(), card.winfo_height()
+                self.assertAlmostEqual(height, width * GRID_ASPECT_RATIO, delta=1,
+                                       msg=f"cols={cols}: {width}x{height}")
+
+    def test_ratio_survives_a_resize(self):
+        self.mainbar.refresh(self.projects)
+        for width in (700, 1000, 1300):
+            self.mainbar.canvas.configure(width=width)
+            self.root.update()
+            for card in self._cards():
+                self.assertAlmostEqual(card.winfo_height(),
+                                      card.winfo_width() * GRID_ASPECT_RATIO,
+                                      delta=1, msg=f"canvas {width}")
+
+    def test_empty_cells_keep_the_ratio_too(self):
+        self.mainbar.refresh([self.projects[0]])     # one card, 6 cells
+        self.root.update()
+        for cell in self._cells():
+            self.assertAlmostEqual(cell.winfo_height(),
+                                  cell.winfo_width() * GRID_ASPECT_RATIO,
+                                  delta=1, msg="empty cell")
+
+
+class TestCardTextFitting(unittest.TestCase):
+    """Title: ellipsis. Description: wrap + ellipsis. Hover: the full text."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.geometry("1200x800+40+40")
+        self.root.deiconify()
+        setup_theme(self.root)
+        self.long_name = ("project-with-an-extremely-long-name-that-cannot-"
+                          "possibly-fit-anywhere-at-all")
+        self.long_desc = ("This is a very long description that keeps going and "
+                          "going so that it has to wrap across several lines and "
+                          "still not fit inside the card.")
+        self.project = Project(
+            id=1, name=self.long_name,
+            path="/tmp/a/very/deeply/nested/directory/structure/that/keeps/going",
+            description=self.long_desc)
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _parts(self, card):
+        labels = []
+
+        def walk(widget):
+            for child in widget.winfo_children():
+                labels.append(child)
+                walk(child)
+
+        walk(card)
+        return {
+            "title": next(l for l in labels if l.cget("style") == "CardTitle.TLabel"),
+            "path": next(l for l in labels if l.cget("style") == "CardSubtitle.TLabel"),
+            "desc": [l for l in labels if isinstance(l, WrapEllipsisLabel)],
+        }
+
+    def test_long_text_is_truncated_in_a_narrow_grid_card(self):
+        mainbar = Mainbar(self.root, view_mode="grid", grid_columns=4)
+        mainbar.refresh([self.project])
+        self.root.update()
+        card = mainbar._all_cards().__next__()
+        parts = self._parts(card)
+
+        self.assertIsInstance(parts["title"], EllipsisLabel)
+        self.assertTrue(parts["title"].cget("text").endswith("..."),
+                        parts["title"].cget("text"))
+        self.assertTrue(parts["path"].cget("text").endswith("..."),
+                        parts["path"].cget("text"))
+
+    def test_hover_title_shows_the_whole_text(self):
+        mainbar = Mainbar(self.root, view_mode="grid", grid_columns=4)
+        mainbar.refresh([self.project])
+        self.root.update()
+        parts = self._parts(mainbar._all_cards().__next__())
+        self.assertEqual(parts["title"].tip.text, self.long_name)
+        self.assertEqual(parts["path"].tip.text, self.project.path)
+        self.assertEqual(parts["desc"][0].tip.text, self.long_desc)
+
+    def test_description_wraps_and_is_clamped(self):
+        mainbar = Mainbar(self.root, view_mode="grid", grid_columns=4)
+        mainbar.refresh([self.project])
+        self.root.update()
+        desc = self._parts(mainbar._all_cards().__next__())["desc"][0]
+        text = desc.cget("text")
+        self.assertGreater(len(text.splitlines()), 1, "must wrap")
+        self.assertLessEqual(len(text.splitlines()), DESCRIPTION_MAX_LINES,
+                             "must clamp")
+        self.assertTrue(text.rstrip().endswith("..."), text)
+
+    def test_text_that_fits_is_not_touched(self):
+        mainbar = Mainbar(self.root, view_mode="list")
+        mainbar.refresh([Project(id=2, name="short one", path="/tmp/2",
+                                  description="short")])
+        self.root.update()
+        parts = self._parts(mainbar._all_cards().__next__())
+        self.assertEqual(parts["title"].cget("text"), "short one")
+        self.assertEqual(parts["desc"][0].cget("text"), "short")
+
+    def test_empty_description_has_no_label(self):
+        mainbar = Mainbar(self.root, view_mode="list")
+        mainbar.refresh([Project(id=3, name="nodesc", path="/tmp/3", description="")])
+        self.root.update()
+        parts = self._parts(mainbar._all_cards().__next__())
+        self.assertEqual(parts["desc"], [])
 
 
 class TestViewsAreDifferent(unittest.TestCase):
