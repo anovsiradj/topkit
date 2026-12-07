@@ -7,7 +7,7 @@ import subprocess
 import os
 import sqlite3
 from pathlib import Path
-from typing import Optional, Callable
+from typing import Optional
 
 from config import CONFIG
 from app.db import (
@@ -19,8 +19,7 @@ from app.db import (
     get_setting, set_setting, Project
 )
 from app.i18n import set_language, t
-from app.ui.theme import setup_theme, get_colors, get_icon, Spacing, Typography, ICONS, detect_system_theme
-from app.ui.color import category_colors
+from app.ui.theme import setup_theme, get_colors, Spacing
 from app.ui.sidebar import Sidebar
 from app.ui.mainbar import Mainbar
 from app.ui.components import (
@@ -444,8 +443,7 @@ class ProdexApp:
         folders = scan_git_child_folders(root_dir)
         if not folders:
             messagebox.showinfo(t("app_title"),
-                                t("msg_bulk_import_done", folder=root_dir,
-                                  total=0, added=0, skipped=0))
+                                t("msg_bulk_import_none", folder=root_dir))
             return
 
         added = 0

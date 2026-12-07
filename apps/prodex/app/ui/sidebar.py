@@ -5,7 +5,6 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable, Optional
 
-from config import CONFIG
 from app.db import (
     get_all_categories, get_category_keys, get_category_values, get_stats
 )

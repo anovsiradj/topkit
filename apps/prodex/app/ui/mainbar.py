@@ -307,7 +307,6 @@ class Mainbar:
         self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
-        self.canvas.bind("<Enter>", self._on_canvas_enter)
         self.canvas.bind("<Destroy>", self._on_canvas_destroy)
         # Wheel scrolling must not depend on <Enter>: the pointer that sits on a
         # card is over a child window of the canvas, so the canvas never sees
@@ -450,14 +449,6 @@ class Mainbar:
     def _on_project_context_menu(self, project: Project, x: int, y: int):
         if self.on_project_context_menu:
             self.on_project_context_menu(project, x, y)
-
-    def _on_canvas_enter(self, event):
-        # kept for symmetry with <Leave>; the wheel no longer depends on it
-        pass
-
-    def _on_canvas_leave(self, event):
-        # the wheel binding is permanent (see _build); nothing to do here
-        pass
 
     def _on_canvas_destroy(self, event):
         # The canvas is destroyed on every UI rebuild - drop the global wheel

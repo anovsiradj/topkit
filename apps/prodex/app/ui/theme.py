@@ -414,18 +414,6 @@ def get_colors(style: ttk.Style = None) -> dict:
     return Colors.get(_current_theme)
 
 
-def create_tag_style(style: ttk.Style, name: str, color: str) -> None:
-    """Create a tag label style with specific color."""
-    colors = get_colors(style)
-    bg = color + "33"  # 20% opacity
-    style.configure(f"Tag.{name}.TLabel",
-        background=bg, foreground=color,
-        font=(style.font_family, style.fonts["caption"], "bold"),
-        padding=(Spacing.sm, Spacing.xs),
-        borderwidth=0
-    )
-
-
 # ==================== Icon Helpers ====================
 
 # Unicode icons for cross-platform use

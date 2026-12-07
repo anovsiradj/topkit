@@ -4,13 +4,12 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 from tkinter import font as tkfont
-from typing import Callable, Optional, Literal
-from dataclasses import dataclass
+from typing import Callable, Optional
 
 from app.i18n import t
-from app.ui.theme import get_colors, get_icon, Spacing, Typography, ICONS
-from app.ui.color import category_colors, tk_safe_bg
-from app.db import Project, Category
+from app.ui.theme import get_colors, get_icon, Spacing, Typography
+from app.ui.color import category_colors
+from app.db import Project
 
 
 # ==================== Base Components ====================

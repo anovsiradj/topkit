@@ -15,7 +15,7 @@ from app.db import (
     update_project_categories, add_category, remove_category,
     record_open, get_recent_projects,
     get_stats, get_all_categories, get_category_keys, get_category_values,
-    get_projects, get_project_tags,
+    get_projects,
     get_setting, set_setting, get_language_setting, set_language_setting
 )
 

@@ -1,7 +1,7 @@
 # Prodex - Agent Guidelines
 
 ## Project Overview
-Prodex (Proyek Index) - Desktop application for project management with dynamic key:val categories, full-text search, and IDE integration.
+Prodex (Proyek Index) - Desktop application for project management with dynamic key:val categories, substring search, and IDE integration.
 
 ## Technology Stack
 - **Language**: Python 3.15+
@@ -85,10 +85,7 @@ apps/prodex/
 ├── app/
 │   ├── __init__.py
 │   ├── db/              # Database layer (tightly-coupled, SSoT)
-│   │   ├── __init__.py  # Main DB ops: projects, categories, search, stats
-│   │   ├── models.py    # Project, Category dataclasses
-│   │   ├── repository.py # Repository pattern (alternative, unused)
-│   │   └── schema.py    # SQL schema reference
+│   │   └── __init__.py  # Main DB ops: projects, categories, search, stats
 │   ├── ui/              # UI layer
 │   │   ├── __init__.py
 │   │   ├── color.py     # Color utilities (consistent hashing, lighten/darken)
@@ -97,7 +94,7 @@ apps/prodex/
 │   │   ├── sidebar.py   # Search + view toggle + category badges
 │   │   ├── mainbar.py   # Project cards (list card-row / grid)
 │   │   └── windows.py   # Main ProdexApp window
-│   └── tests/           # Test suite (339 tests)
+│   └── tests/           # Test suite (340 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -197,7 +194,7 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (339 tests)
+# Run tests (340 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color

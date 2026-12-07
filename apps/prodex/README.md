@@ -1,6 +1,6 @@
 # Prodex
 
-**Proyek Index** - Desktop application for project management with dynamic key:val categories, full-text search, and IDE integration.
+**Proyek Index** - Desktop application for project management with dynamic key:val categories, substring search, and IDE integration.
 
 Built with Python + Tkinter + SQLite.
 
@@ -140,9 +140,7 @@ prodex/
 ├── config.py            # Frozen dataclass config (XDG paths)
 ├── app/
 │   ├── db/              # Database layer (SSoT)
-│   │   ├── __init__.py  # All DB ops: projects, categories, search, stats
-│   │   ├── models.py    # Project, Category dataclasses
-│   │   └── schema.py    # SQL reference
+│   │   └── __init__.py  # All DB ops: projects, categories, search, stats
 │   ├── ui/              # UI layer
 │   │   ├── color.py     # Color utilities (hashing, lighten/darken)
 │   │   ├── theme.py     # Apple HIG + Fluent 2 design system
@@ -150,7 +148,7 @@ prodex/
 │   │   ├── sidebar.py   # Sidebar: view toggle, search, category badges
 │   │   ├── mainbar.py   # Mainbar: Bootstrap project cards (list / grid)
 │   │   └── windows.py   # Main ProdexApp
-│   └── tests/           # 339 tests
+│   └── tests/           # 340 tests
 ```
 
 ### Database Schema
@@ -162,7 +160,7 @@ prodex/
 ## Testing
 
 ```bash
-# All tests (339)
+# All tests (340)
 python -m app.tests
 
 # Specific modules

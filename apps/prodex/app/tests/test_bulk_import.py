@@ -178,6 +178,17 @@ class TestBulkImport(unittest.TestCase):
         self.assertTrue(self.info.called)
         self.assertIn(str(plain), self.info.call_args[0][1])
 
+    def test_no_git_folders_uses_the_dedicated_message(self):
+        """The 'nothing found' case has its own message, not the batch summary."""
+        plain = self.workspace / "plain"
+        plain.mkdir()
+        app = self._app()
+        with patch("tkinter.filedialog.askdirectory", return_value=str(plain)):
+            app._bulk_import_folder()
+        message = self.info.call_args[0][1]
+        self.assertNotIn("already in the list", message)
+        self.assertNotIn("sudah ada di daftar", message)
+
     def test_cancelled_dialog_does_nothing(self):
         app = self._app()
         with patch("tkinter.filedialog.askdirectory", return_value=""):

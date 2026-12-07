@@ -5,11 +5,10 @@ import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from datetime import datetime
 from typing import Optional
 from dataclasses import dataclass
 
-from config import get_db_config, CONFIG
+from config import get_db_config
 
 
 # ==================== Schema ====================
@@ -118,31 +117,6 @@ class Project:
         if self.path.startswith(home):
             return "~" + self.path[len(home):]
         return self.path
-    
-    @property
-    def category_dict(self) -> dict:
-        """Group categories by key."""
-        result = {}
-        for cat in self.categories:
-            if ':' in cat:
-                k, v = cat.split(':', 1)
-                if k not in result:
-                    result[k] = []
-                result[k].append(v)
-        return result
-
-
-@dataclass(slots=True)
-class Category:
-    id: int
-    project_id: int
-    key: str
-    value: str
-    created_at: str = ""
-    
-    @property
-    def full(self) -> str:
-        return f"{self.key}:{self.value}"
 
 
 # ==================== Database Connection ====================
@@ -414,16 +388,6 @@ def get_category_values(key: str) -> list:
         (key,)
     ).fetchall()
     return [r["value"] for r in rows]
-
-
-def get_project_tags(project_id: int) -> list:
-    """Get all categories for a project as Tag objects."""
-    from app.db import Tag
-    rows = get_conn().execute(
-        """SELECT key, value FROM categories WHERE project_id = ? ORDER BY key, value""",
-        (project_id,)
-    ).fetchall()
-    return [Tag(id=0, name=f"{r['key']}:{r['value']}", color="#8E8E93", category="tag") for r in rows]
 
 
 def add_category(project_id: int, key: str, value: str) -> bool:
