@@ -687,7 +687,9 @@ class ProdexApp:
 
 def main():
     """Application entry point."""
-    root = tk.Tk()
+    # Set className for WM_CLASS so Xfce docklike plugin can match .desktop file
+    # Tkinter automatically capitalizes the first letter (e.g., "prodex" -> "Prodex")
+    root = tk.Tk(className="prodex")
     app = ProdexApp(root)
     root.mainloop()
 
