@@ -72,6 +72,10 @@ class ProdexApp:
         self.root.title(t("app_title"))
         self.root.geometry(f"{CONFIG.window_width}x{CONFIG.window_height}")
         self.root.minsize(CONFIG.window_min_width, CONFIG.window_min_height)
+        
+        # Set window icon from logo.png
+        self._set_window_icon()
+        
         self._center_window()
         
         # State
@@ -108,6 +112,22 @@ class ProdexApp:
         x = (self.root.winfo_screenwidth() // 2) - (width // 2)
         y = (self.root.winfo_screenheight() // 2) - (height // 2)
         self.root.geometry(f"+{x}+{y}")
+
+    def _set_window_icon(self):
+        """Set application window icon from logo.png."""
+        try:
+            # Path to logo.png relative to this file
+            logo_path = Path(__file__).parent.parent / "assets" / "logo.png"
+            if logo_path.exists():
+                # Load icon at multiple sizes for better display
+                # Tkinter's iconphoto accepts multiple PhotoImage objects
+                icon = tk.PhotoImage(file=str(logo_path))
+                self.root.iconphoto(True, icon)
+                # Keep reference to prevent garbage collection
+                self._icon_ref = icon
+        except Exception:
+            # Silently ignore icon loading errors (e.g., missing file, unsupported format)
+            pass
     
     def _build_menu(self):
         """Build application menu bar."""
