@@ -267,6 +267,21 @@ def get_project(project_id: int) -> Optional[Project]:
     return _row_to_project(row) if row else None
 
 
+def get_project_by_path(path: str) -> Optional[Project]:
+    """Find a project by its (resolved) path."""
+    from pathlib import Path
+    resolved = str(Path(path).resolve())
+    row = get_conn().execute(
+        """SELECT p.*, GROUP_CONCAT(c.key || ':' || c.value, ',') AS categories
+           FROM projects p
+           LEFT JOIN categories c ON c.project_id = p.id
+           WHERE p.path = ?
+           GROUP BY p.id""",
+        (resolved,)
+    ).fetchone()
+    return _row_to_project(row) if row else None
+
+
 def create_project(name: str, path: str, description: str = "", categories: list = None) -> Project:
     from pathlib import Path
     path = str(Path(path).resolve())

@@ -45,13 +45,13 @@ TRANSLATIONS = {
         "view_system": "System",
         
         # Project menu
-        "project_open_editor": "Open in Editor",
-        "project_open_terminal": "Open in Terminal",
+        "project_open_sublime_text": "Open in Sublime Text",
         "project_open_sublime_merge": "Open in Sublime Merge",
         "project_pin": "Pin/Unpin",
         "project_archive": "Archive",
         "project_delete": "Delete",
         "project_edit": "Edit Project...",
+        "project_bulk_edit_categories": "Edit Categories ({count})...",
         
         # Help menu
         "help_language": "Language",
@@ -86,11 +86,17 @@ TRANSLATIONS = {
         "dialog_cancel": "Cancel",
         "dialog_save": "Save",
         "dialog_close": "Close",
+        "dialog_apply": "Apply",
+        "dialog_bulk_edit_instructions": "Select categories to apply to all selected projects. Add new categories below.",
+        "dialog_categories_to_apply": "Categories to apply:",
+        "dialog_key": "Key",
+        "dialog_value": "Value",
 
         # Actions
         "action_open": "Open in editor",
         "action_more": "More actions",
         "action_filter_by": "Filter by {category}",
+        "action_select_project": "Select project",
         
         # Messages
         "msg_confirm_delete_project": "Permanently delete '{name}'? This cannot be undone.",
@@ -179,13 +185,13 @@ Database: SQLite
         "view_system": "Sistem",
         
         # Project menu
-        "project_open_editor": "Buka di Editor",
-        "project_open_terminal": "Buka di Terminal",
+        "project_open_sublime_text": "Buka di Sublime Text",
         "project_open_sublime_merge": "Buka di Sublime Merge",
         "project_pin": "Sematkan/Lepas",
         "project_archive": "Arsipkan",
         "project_delete": "Hapus",
         "project_edit": "Sunting Proyek...",
+        "project_bulk_edit_categories": "Sunting Kategori ({count})...",
         
         # Help menu
         "help_language": "Bahasa",
@@ -220,11 +226,17 @@ Database: SQLite
         "dialog_cancel": "Batal",
         "dialog_save": "Simpan",
         "dialog_close": "Tutup",
+        "dialog_apply": "Terapkan",
+        "dialog_bulk_edit_instructions": "Pilih kategori yang akan diterapkan ke semua proyek terpilih. Tambah kategori baru di bawah.",
+        "dialog_categories_to_apply": "Kategori yang diterapkan:",
+        "dialog_key": "Kunci",
+        "dialog_value": "Nilai",
 
         # Actions
         "action_open": "Buka di editor",
         "action_more": "Aksi lainnya",
         "action_filter_by": "Filter berdasarkan {category}",
+        "action_select_project": "Pilih proyek",
         
         # Messages
         "msg_confirm_delete_project": "Hapus permanen '{name}'? Tidak dapat dibatalkan.",
