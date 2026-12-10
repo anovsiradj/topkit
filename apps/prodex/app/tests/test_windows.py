@@ -485,6 +485,7 @@ class TestEditProject(unittest.TestCase):
             app._edit_project_categories(project)
             return error.called
 
+    @tolerant_grab
     def test_save_persists_every_field(self):
         def mutate(dialog):
             dialog.name_var.set('alpha-renamed')
