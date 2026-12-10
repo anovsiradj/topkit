@@ -112,7 +112,7 @@ apps/prodex/
 │   │       ├── __init__.py
 │   │       ├── style_host.py  # Bridge ttkbootstrap's assets onto our ttk.Style
 │   │       └── checkbox.py    # ttkbootstrap checkbox indicator recipe
-│   └── tests/           # Test suite (363 tests)
+│   └── tests/           # Test suite (365 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -214,7 +214,9 @@ apps/prodex/
 2. **Dynamic Categories** - Per-project `key:val` pairs (e.g., `language:php`, `database:sqlite`, `framework:yii2`)
 3. **Multiple values per key** - e.g., `database:sqlite`, `database:mariadb` on same project
 4. **Search** - `LIKE '%term%'` across name, description, path (`get_projects`);
-   substring matching, so partial names work while typing
+   substring matching, so partial names work while typing. The query is
+   **debounced** (`SearchEntry`, 250ms): the app re-queries the database and
+   rebuilds every card on each change, so the search must not fire per keystroke.
 5. **Category Filtering** - OR within key, AND across keys (e.g., `database:sqlite` AND `language:python`)
 6. **Recent Projects** - Track last opened
 7. **IDE Integration** - Open in Sublime Text / Sublime Merge / VS Code / Terminal
@@ -236,7 +238,7 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (363 tests)
+# Run tests (365 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color
