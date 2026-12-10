@@ -90,11 +90,24 @@ apps/prodex/
 │   │   ├── __init__.py
 │   │   ├── color.py     # Color utilities (consistent hashing, lighten/darken)
 │   │   ├── theme.py     # Apple HIG + Fluent 2 design system
-│   │   ├── components.py # Reusable UI components
+│   │   ├── widgets/     # Reusable UI widgets - one widget per module
+│   │   │   ├── __init__.py
+│   │   │   ├── tooltip.py
+│   │   │   ├── search.py
+│   │   │   ├── labels.py
+│   │   │   ├── flow.py
+│   │   │   ├── category_input.py
+│   │   │   ├── chip.py
+│   │   │   ├── empty_state.py
+│   │   │   ├── dialog.py
+│   │   │   ├── project_dialog.py
+│   │   │   ├── category_dialog.py
+│   │   │   ├── bulk_category_dialog.py
+│   │   │   └── context_menu.py
 │   │   ├── sidebar.py   # Search + view toggle + category badges
 │   │   ├── mainbar.py   # Project cards (list card-row / grid)
 │   │   └── windows.py   # Main ProdexApp window
-│   └── tests/           # Test suite (340 tests)
+│   └── tests/           # Test suite (344 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -103,7 +116,7 @@ apps/prodex/
 │       ├── test_color.py
 │       ├── test_theme.py
 │       ├── test_database.py
-│       ├── test_components.py
+│       ├── test_widgets.py
 │       ├── test_windows.py
 │       ├── test_sidebar.py
 │       ├── test_mainbar.py
@@ -125,6 +138,15 @@ apps/prodex/
 - **Mainbar** (`app/ui/mainbar.py`) - project cards **only**. No view buttons, no
   content buttons, no heading. The scrollable frame (`Mainbar.canvas` window item) must
   follow the canvas width, otherwise cards collapse to their natural width.
+- **Card selection** - every card carries a checkbox in its action group, left of the
+  editor button. The checkbox is the *only* bulk-selection control (no Ctrl/Shift+Click):
+  `Mainbar.selected_projects` holds the checked project ids, `Mainbar.focused_project`
+  is the single card the menu / keyboard shortcuts act on. Clicking the card body only
+  focuses it - the editor opens from the explicit open button (the double-click binding
+  was removed).
+- **Bulk category edit** - `BulkCategoryDialog` embeds the same `CategoryInput` as the
+  single-project form (so the key/value autocomplete is identical); each chip carries a
+  checkbox and only the ticked categories are applied to every selected project.
 - **View state** lives in `ProdexApp` (`view_mode`, `grid_columns`) and is persisted in
   the `settings` table, so it survives UI rebuilds (language switch) and restarts.
 - Menu radio groups (theme / language / view mode / grid columns) must share a
@@ -194,12 +216,12 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (340 tests)
+# Run tests (344 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color
 python -m app.tests.test_theme
-python -m app.tests.test_components
+python -m app.tests.test_widgets
 python -m app.tests.test_windows
 python -m app.tests.test_view_layout
 python -m app.tests.test_business_logic
