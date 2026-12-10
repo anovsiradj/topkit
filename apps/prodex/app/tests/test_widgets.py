@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from app.ui.widgets import (
     SearchEntry, CategoryInput, CategoryChip, EmptyState,
     ProjectDialog, CategoryDialog, ContextMenu, ToolTip,
-    EllipsisLabel, WrapEllipsisLabel
+    EllipsisLabel, WrapEllipsisLabel, Debouncer
 )
 from app.ui.color import lighten_color as _lighten_color
 from app.ui.theme import setup_theme
@@ -105,6 +105,35 @@ class TestSearchEntry(unittest.TestCase):
         self.assertEqual(values, [""])
 
 
+class TestDebouncer(unittest.TestCase):
+    """Debouncer - one callback per burst of input."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def test_only_the_last_call_is_delivered(self):
+        calls = []
+        debouncer = Debouncer(self.root, calls.append, delay_ms=10)
+        for value in ("a", "ab", "abc"):
+            debouncer.schedule(value)
+        time.sleep(0.05)
+        self.root.update()
+        self.assertEqual(calls, ["abc"])
+
+    def test_cancel_drops_the_pending_call(self):
+        calls = []
+        debouncer = Debouncer(self.root, calls.append, delay_ms=10)
+        debouncer.schedule("a")
+        debouncer.cancel()
+        time.sleep(0.05)
+        self.root.update()
+        self.assertEqual(calls, [])
+
+
 class TestCategoryInput(unittest.TestCase):
     """Test CategoryInput component (datalist-like: free text with filtered suggestions)."""
 
@@ -191,6 +220,25 @@ class TestCategoryInput(unittest.TestCase):
         self.root.update()
         # all keys shown when empty query
         self.assertEqual(set(cat._suggestions), {"language", "framework", "database", "runtime"})
+
+    def test_suggestions_are_debounced(self):
+        """The suggestion popup waits for the typing to settle."""
+        cat = CategoryInput(
+            self.root,
+            get_keys=lambda: ['language', 'framework'],
+            get_values=lambda k: [],
+        )
+        cat.key_var.set("lang")
+        for keysym in ("l", "a", "n", "g"):
+            cat._on_key_release(self._Event(keysym=keysym))
+        self.root.update()
+        self.assertIsNone(cat.suggestion_window,
+                          "the popup must not be rebuilt per keystroke")
+
+        time.sleep(0.25)
+        self.root.update()
+        self.assertIsNotNone(cat.suggestion_window)
+        self.assertEqual(cat._suggestions, ["language"])
 
     def test_value_suggestions_filter_by_key(self):
         cat = CategoryInput(
