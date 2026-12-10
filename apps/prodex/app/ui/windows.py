@@ -245,6 +245,7 @@ class ProdexApp:
             on_category_toggle=self._on_category_toggle,
             on_filter_remove=self._on_filter_remove,
             on_clear_filters=self._on_clear_filters,
+            on_clear_selection=self._clear_selection,
             on_view_change=self._set_view_mode,
             view_mode=self.view_mode
         )
@@ -414,7 +415,8 @@ class ProdexApp:
         self.selected_project = project
 
     def _on_selection_change(self, projects: list[Project]):
-        """The card checkboxes changed - keep the menu in sync."""
+        """The card checkboxes changed - keep the menu and the sidebar in sync."""
+        self.sidebar.set_selected_count(len(projects))
         self._update_project_menu()
 
     def _update_project_menu(self):

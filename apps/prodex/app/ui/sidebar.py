@@ -21,6 +21,7 @@ class Sidebar:
                  on_category_toggle: Callable[[str], None] = None,
                  on_filter_remove: Callable[[str, str], None] = None,
                  on_clear_filters: Callable[[], None] = None,
+                 on_clear_selection: Callable[[], None] = None,
                  on_view_change: Callable[[str], None] = None,
                  view_mode: str = "list"):
         self.parent = parent
@@ -28,12 +29,15 @@ class Sidebar:
         self.on_category_toggle = on_category_toggle
         self.on_filter_remove = on_filter_remove
         self.on_clear_filters = on_clear_filters
+        self.on_clear_selection = on_clear_selection
         self.on_view_change = on_view_change
         self.view_mode = view_mode
         
         # Filter state
         self.search_query = ""
         self.category_filter: dict = {}  # key -> list of values
+        # Number of checked cards (the bulk selection)
+        self.selected_count = 0
         
         # Colors
         self.colors = get_colors()
@@ -72,13 +76,15 @@ class Sidebar:
         )
         self.search_entry.pack(fill=tk.X, padx=Spacing.md, pady=Spacing.md)
         
-        # Active filters section
-        self.filters_frame = ttk.Frame(self.parent)
-        self.filters_frame.pack(fill=tk.X, padx=Spacing.md)
-        
-        # Categories section (badges)
+        # Categories section (badges). The two sections below the search box
+        # ("Selected Items" and "Active Filters") are packed right before it.
         self.categories_frame = ttk.Frame(self.parent)
         self.categories_frame.pack(fill=tk.BOTH, expand=True, padx=Spacing.md, pady=Spacing.sm)
+        
+        # Sections below the search box (rebuilt whenever their content changes)
+        self.selection_frame = None
+        self.filters_frame = None
+        self._rebuild_sections()
         
         # Stats footer
         ttk.Separator(self.parent).pack(fill=tk.X, padx=Spacing.md, pady=Spacing.sm)
@@ -151,12 +157,41 @@ class Sidebar:
     
     def refresh_filters(self):
         """Refresh active filters display."""
-        # Rebuild the section instead of emptying it: a frame whose children
-        # were destroyed keeps the height of its last content (Tk never shrinks
-        # a frame's requested size), which used to leave a gap between the
-        # search box and the category badges after the filters were cleared.
-        if self.filters_frame.winfo_manager():
+        self._rebuild_sections()
+
+    def _rebuild_sections(self):
+        """Rebuild the two sections below the search box.
+
+        "Selected Items" sits above "Active Filters"; neither of them is shown
+        when it has nothing to show (the selection section only when cards
+        are checked). The frames are rebuilt instead of emptied: a frame whose
+        children were destroyed keeps the height of its last content (Tk never
+        shrinks a frame's requested size), which used to leave a gap between
+        the search box and the category badges after the filters were cleared.
+        """
+        if self.selection_frame is not None and self.selection_frame.winfo_manager():
+            self.selection_frame.destroy()
+        self.selection_frame = None
+
+        if self.filters_frame is not None and self.filters_frame.winfo_manager():
             self.filters_frame.destroy()
+        self.filters_frame = None
+
+        # Selected items (the bulk selection) - hidden while nothing is checked
+        if self.selected_count:
+            self.selection_frame = ttk.Frame(self.parent)
+            self.selection_frame.pack(fill=tk.X, padx=Spacing.md,
+                                      before=self.categories_frame)
+
+            header = ttk.Frame(self.selection_frame)
+            header.pack(fill=tk.X, pady=(Spacing.sm, Spacing.xs))
+
+            ttk.Label(header, text=t("sidebar_selected_items", count=self.selected_count),
+                      style="Subtitle.TLabel").pack(side=tk.LEFT)
+            ttk.Button(header, text=t("sidebar_clear_selection"), style="Ghost.TButton",
+                       command=self._on_clear_selection_clicked).pack(side=tk.RIGHT)
+
+        # Active filters
         self.filters_frame = ttk.Frame(self.parent)
         self.filters_frame.pack(fill=tk.X, padx=Spacing.md,
                                 before=self.categories_frame)
@@ -195,6 +230,18 @@ class Sidebar:
         ttk.Button(self.filters_frame, text=t("sidebar_clear_all"),
                   style="Ghost.TButton",
                   command=self._on_clear_filters_clicked).pack(fill=tk.X, pady=Spacing.sm)
+    
+    def set_selected_count(self, count: int):
+        """Show how many cards are checked (the bulk selection)."""
+        count = max(0, int(count))
+        if count == self.selected_count:
+            return
+        self.selected_count = count
+        self._rebuild_sections()
+    
+    def _on_clear_selection_clicked(self):
+        if self.on_clear_selection:
+            self.on_clear_selection()
     
     def _on_filter_removed(self, key: str, value: str):
         if self.on_filter_remove:

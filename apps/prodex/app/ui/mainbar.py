@@ -89,6 +89,8 @@ class Card(ttk.Frame):
         self.project = project
         self.layout = layout
         self._selected = False
+        self._checked = False
+        self._hovered = False
         self._action_buttons: list[ttk.Button] = []
         self.on_click = on_click
         self.on_context_menu = on_context_menu
@@ -250,15 +252,28 @@ class Card(ttk.Frame):
     # ==================== State ====================
 
     def _on_enter(self, event=None):
-        if not self._selected:
-            self._apply_state("CardHover")
+        self._hovered = True
+        self._apply_state()
 
     def _on_leave(self, event=None):
-        if not self._selected:
-            self._apply_state("Card")
+        self._hovered = False
+        self._apply_state()
 
-    def _apply_state(self, prefix: str):
-        """Apply a card state to the card and its action buttons."""
+    def _apply_state(self):
+        """Apply the card state.
+
+        A checked card (bulk selection) and the focused card (the one the
+        menu / keyboard act on) share the "selected" look - that is the
+        checked indicator on the card itself. Hover only applies to a card
+        that is neither checked nor focused.
+        """
+        if self._selected or self._checked:
+            prefix = "CardSelected"
+        elif self._hovered:
+            prefix = "CardHover"
+        else:
+            prefix = "Card"
+
         self.configure(style=f"{prefix}.TFrame")
         for btn in self._action_buttons:
             btn.configure(style=f"{prefix}.TGhost.TButton")
@@ -267,11 +282,13 @@ class Card(ttk.Frame):
     def set_selected(self, selected: bool):
         """Highlight the card (the focused card the menu/keyboard act on)."""
         self._selected = selected
-        self._apply_state("CardSelected" if selected else "Card")
+        self._apply_state()
 
     def set_checked(self, checked: bool):
         """Mirror the bulk-selection checkbox."""
+        self._checked = checked
         self._check_var.set(checked)
+        self._apply_state()
 
 
 # ==================== Mainbar Class ====================

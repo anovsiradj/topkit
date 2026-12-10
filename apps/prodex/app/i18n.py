@@ -64,6 +64,8 @@ TRANSLATIONS = {
         "search_placeholder": "Search ...",
         "sidebar_active_filters": "Active Filters",
         "sidebar_clear_all": "Clear All",
+        "sidebar_selected_items": "Selected Items ({count})",
+        "sidebar_clear_selection": "Clear",
         "sidebar_stats": "{projects} projects | {keys} keys | {values} values",
         
         # Content
@@ -204,6 +206,8 @@ Database: SQLite
         "search_placeholder": "Pencarian ...",
         "sidebar_active_filters": "Filter Aktif",
         "sidebar_clear_all": "Hapus Semua",
+        "sidebar_selected_items": "Item Terpilih ({count})",
+        "sidebar_clear_selection": "Hapus",
         "sidebar_stats": "{projects} proyek | {keys} kunci | {values} nilai",
         
         # Content
