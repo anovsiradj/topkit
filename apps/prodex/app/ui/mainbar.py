@@ -17,8 +17,8 @@ from typing import Callable, Optional, Literal
 from app.db import Project
 from app.i18n import t
 from app.ui.theme import get_colors, get_icon, Spacing, Typography
-from app.ui.components import (CategoryChip, EllipsisLabel, FlowFrame,
-                                   ToolTip, WrapEllipsisLabel)
+from app.ui.widgets import (CategoryChip, EllipsisLabel, FlowFrame,
+                             ToolTip, WrapEllipsisLabel)
 
 
 # ==================== Card Component ====================
@@ -80,9 +80,9 @@ class Card(ttk.Frame):
     def __init__(self, parent, project: Project,
                  layout: Literal["column", "row"] = "column",
                  on_click: Callable[[Project], None] = None,
-                 on_double_click: Callable[[Project], None] = None,
                  on_context_menu: Callable[[Project, int, int], None] = None,
                  on_open: Callable[[Project], None] = None,
+                 on_check: Callable[[Project, bool], None] = None,
                  **kwargs):
         super().__init__(parent, style="Card.TFrame",
                          padding=(Spacing.xl, Spacing.lg), **kwargs)
@@ -91,9 +91,9 @@ class Card(ttk.Frame):
         self._selected = False
         self._action_buttons: list[ttk.Button] = []
         self.on_click = on_click
-        self.on_double_click = on_double_click
         self.on_context_menu = on_context_menu
         self.on_open = on_open
+        self.on_check = on_check
 
         self.configure(cursor="hand2")
 
@@ -191,7 +191,21 @@ class Card(ttk.Frame):
                                      padding=(Spacing.sm, Spacing.xs)))
 
     def _build_actions(self, parent):
-        """Card action buttons."""
+        """Card action buttons: [checkbox][open][..].
+
+        The checkbox is the selection control for bulk operations (it sits
+        left of the editor button); the card body itself only focuses the
+        project.
+        """
+        self._check_var = tk.BooleanVar(value=False)
+        check = ttk.Checkbutton(parent, variable=self._check_var,
+                                onvalue=True, offvalue=False,
+                                style="Card.TCheckbutton",
+                                command=self._on_check_toggled)
+        check.pack(side=tk.LEFT, padx=(0, Spacing.xs))
+        ToolTip(check, t("action_select_project"))
+        self._check_button = check
+
         open_btn = ttk.Button(parent, text=get_icon("external_link"),
                               style="Card.TGhost.TButton", width=3,
                               command=self._on_open_clicked)
@@ -212,6 +226,11 @@ class Card(ttk.Frame):
         if self.on_open:
             self.on_open(self.project)
 
+    def _on_check_toggled(self):
+        """The checkbox is the selection control for bulk operations."""
+        if self.on_check:
+            self.on_check(self.project, self._check_var.get())
+
     def _on_more_clicked(self):
         if self.on_context_menu:
             btn = self._action_buttons[-1]
@@ -219,13 +238,10 @@ class Card(ttk.Frame):
                                  btn.winfo_rooty() + btn.winfo_height())
 
     def _bind_events(self):
-        """Bind selection / activation on the card body."""
+        """Bind activation on the card body and the context menu."""
         for widget in [self, self.title_lbl, self.path_lbl]:
             if self.on_click:
                 widget.bind("<Button-1>", lambda e, p=self.project: self.on_click(p))
-            if self.on_double_click:
-                widget.bind("<Double-Button-1>",
-                            lambda e, p=self.project: self.on_double_click(p))
             if self.on_context_menu:
                 widget.bind("<Button-3>",
                             lambda e, p=self.project: self.on_context_menu(
@@ -246,11 +262,16 @@ class Card(ttk.Frame):
         self.configure(style=f"{prefix}.TFrame")
         for btn in self._action_buttons:
             btn.configure(style=f"{prefix}.TGhost.TButton")
+        self._check_button.configure(style=f"{prefix}.TCheckbutton")
 
     def set_selected(self, selected: bool):
-        """Highlight card as selected."""
+        """Highlight the card (the focused card the menu/keyboard act on)."""
         self._selected = selected
         self._apply_state("CardSelected" if selected else "Card")
+
+    def set_checked(self, checked: bool):
+        """Mirror the bulk-selection checkbox."""
+        self._check_var.set(checked)
 
 
 # ==================== Mainbar Class ====================
@@ -260,26 +281,39 @@ class Mainbar:
 
     def __init__(self, parent,
                  on_project_click: Callable[[Project], None] = None,
-                 on_project_double_click: Callable[[Project], None] = None,
                  on_project_context_menu: Callable[[Project, int, int], None] = None,
                  on_project_open: Callable[[Project], None] = None,
+                 on_selection_change: Callable[[list[Project]], None] = None,
                  on_view_change: Callable[[str], None] = None,
                  view_mode: Literal["list", "grid"] = "list",
                  grid_columns: int = 3):
         self.parent = parent
         self.on_project_click = on_project_click
-        self.on_project_double_click = on_project_double_click
         self.on_project_context_menu = on_project_context_menu
         self.on_project_open = on_project_open
+        self.on_selection_change = on_selection_change
         self.on_view_change = on_view_change
 
         self.projects: list[Project] = []
-        self.selected_project: Optional[Project] = None
+        # Bulk selection: the ids of the cards whose checkbox is ticked.
+        self.selected_projects: set[int] = set()
+        # The focused card - the one the menu / keyboard shortcuts act on.
+        self.focused_project: Optional[Project] = None
         self.view_mode: Literal["list", "grid"] = view_mode
         self.grid_columns: int = grid_columns
 
         # Build UI
         self._build()
+
+    @property
+    def selected_project(self) -> Optional[Project]:
+        """The focused project (the card the menu/keyboard act on)."""
+        return self.focused_project
+
+    @selected_project.setter
+    def selected_project(self, project: Optional[Project]):
+        self.focused_project = project
+        self._update_highlight()
 
     def _build(self):
         """Build mainbar UI (cards only - no toolbar)."""
@@ -375,19 +409,20 @@ class Mainbar:
         else:
             self._render_list()
 
-        # Cards are recreated on every refresh, so the selection highlight has
-        # to be re-applied or the app keeps a selected project that is not
-        # visible as selected (and keyboard shortcuts act on it invisibly).
-        self.highlight_selected(self.selected_project)
+        # Cards are recreated on every refresh, so the focus highlight and the
+        # checkbox state have to be re-applied or the app keeps a focused
+        # project that is not visible (and keyboard shortcuts act on it
+        # invisibly).
+        self._update_highlight()
 
     def _render_list(self):
         """Render full-width card rows (Bootstrap ``.card-row``)."""
         for project in self.projects:
             card = Card(self.inner, project, layout="row",
                         on_click=self._on_project_clicked,
-                        on_double_click=self._on_project_double_clicked,
                         on_context_menu=self._on_project_context_menu,
-                        on_open=self._on_project_opened)
+                        on_open=self._on_project_opened,
+                        on_check=self._on_project_checked)
             card.pack(fill=tk.X, pady=(0, Spacing.md))
 
     def _render_grid(self):
@@ -421,9 +456,9 @@ class Mainbar:
 
                 card = Card(column, self.projects[idx], layout="column",
                             on_click=self._on_project_clicked,
-                            on_double_click=self._on_project_double_clicked,
                             on_context_menu=self._on_project_context_menu,
-                            on_open=self._on_project_opened)
+                            on_open=self._on_project_opened,
+                            on_check=self._on_project_checked)
                 # place (not pack) so the card is exactly as tall as the cell:
                 # pack would let the content overflow its fixed height.
                 card.place(relx=0, rely=0, relwidth=1, relheight=1)
@@ -432,19 +467,32 @@ class Mainbar:
     # ==================== Events ====================
 
     def _on_project_clicked(self, project: Project):
-        self.selected_project = project
-        if self.on_project_click:
-            self.on_project_click(project)
+        """Clicking the card body focuses the project.
 
-    def _on_project_double_clicked(self, project: Project):
-        if self.on_project_double_click:
-            self.on_project_double_click(project)
+        It does NOT open the editor: the double-click binding was removed and
+        opening stays on the explicit "open in editor" button (or the menu /
+        shortcut). The checkbox is the selection control for bulk operations.
+        """
+        self.focus_project(project)
+
+    def _on_project_checked(self, project: Project, checked: bool):
+        """The card checkbox toggles the project in the bulk selection."""
+        if checked:
+            self.selected_projects.add(project.id)
+        else:
+            self.selected_projects.discard(project.id)
+        self._update_highlight()
+        self._notify_selection_changed()
+
+    def _notify_selection_changed(self):
+        """Tell the app what is checked now (for menus / status)."""
+        if not self.on_selection_change:
+            return
+        self.on_selection_change(self.get_selected_projects())
 
     def _on_project_opened(self, project: Project):
         if self.on_project_open:
             self.on_project_open(project)
-        elif self.on_project_double_click:
-            self.on_project_double_click(project)
 
     def _on_project_context_menu(self, project: Project, x: int, y: int):
         if self.on_project_context_menu:
@@ -499,20 +547,37 @@ class Mainbar:
             return
         self.canvas.yview_scroll(scroll_amount, "units")
 
-    def highlight_selected(self, project: Project):
-        """Highlight the selected card (no-op when nothing is selected)."""
-        if project is None:
-            return
+    def _update_highlight(self):
+        """Update the card visuals: focus highlight + checkbox state."""
         for widget in self._all_cards():
-            if widget.project.id == project.id:
-                widget.set_selected(True)
-            else:
-                widget.set_selected(False)
+            widget.set_selected(widget.project.id == self.focused_id)
+            widget.set_checked(widget.project.id in self.selected_projects)
+
+    @property
+    def focused_id(self) -> Optional[int]:
+        return self.focused_project.id if self.focused_project else None
+
+    def focus_project(self, project: Optional[Project]):
+        """Focus a project (the card the menu / keyboard act on)."""
+        self.focused_project = project
+        self._update_highlight()
+        if self.on_project_click and project:
+            self.on_project_click(project)
 
     def clear_selection(self):
-        """Clear all card selections."""
-        for card in self._all_cards():
-            card.set_selected(False)
+        """Clear the focus and the bulk selection."""
+        self.focused_project = None
+        self.selected_projects.clear()
+        self._update_highlight()
+        self._notify_selection_changed()
+
+    def get_selected_projects(self) -> list[Project]:
+        """Get list of selected projects."""
+        return [p for p in self.projects if p.id in self.selected_projects]
+
+    def get_selected_count(self) -> int:
+        """Get number of selected projects."""
+        return len(self.selected_projects)
 
     def _all_cards(self):
         """Iterate all Card widgets in inner (grid cards are nested 2 levels)."""

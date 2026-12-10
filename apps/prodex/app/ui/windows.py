@@ -12,7 +12,7 @@ from typing import Optional
 from config import CONFIG
 from app.db import (
     get_all_categories, get_category_keys, get_category_values,
-    get_projects,
+    get_projects, get_project_by_path,
     create_project, update_project, delete_project, record_open,
     update_project_categories,
     get_stats, get_language_setting, set_language_setting,
@@ -22,8 +22,9 @@ from app.i18n import set_language, t
 from app.ui.theme import setup_theme, get_colors, Spacing
 from app.ui.sidebar import Sidebar
 from app.ui.mainbar import Mainbar
-from app.ui.components import (
-    CategoryInput, ProjectDialog, CategoryDialog, ContextMenu, ToolTip
+from app.ui.widgets import (
+    CategoryInput, ProjectDialog, CategoryDialog, ContextMenu, ToolTip,
+    BulkCategoryDialog
 )
 
 # Grid column options offered in View > Grid
@@ -189,10 +190,18 @@ class ProdexApp:
         # Project menu
         proj_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label=t("menu_project"), menu=proj_menu)
-        proj_menu.add_command(label=t("project_open_editor"), accelerator=f"{mod}+O",
-                             command=self._open_in_editor)
-        proj_menu.add_command(label=t("project_open_terminal"), accelerator=f"{mod}+T",
-                             command=self._open_in_terminal)
+
+        self._proj_menu = proj_menu  # Store reference for dynamic updates
+
+        proj_menu.add_command(label=t("project_edit"),
+                             command=self._edit_project_from_menu)
+        # Bulk category edit - enabled as soon as cards are checked
+        proj_menu.add_command(label=t("project_bulk_edit_categories", count=0),
+                              command=self._bulk_edit_categories_from_menu)
+        self._bulk_edit_index = 1   # the entry right after "Edit Project..."
+        proj_menu.add_separator()
+        proj_menu.add_command(label=t("project_open_sublime_text"), accelerator=f"{mod}+O",
+                             command=self._open_in_sublime_text)
         proj_menu.add_command(label=t("project_open_sublime_merge"),
                              command=self._open_in_sublime_merge)
         proj_menu.add_separator()
@@ -247,9 +256,9 @@ class ProdexApp:
         self.mainbar = Mainbar(
             self.mainbar_frame,
             on_project_click=self._on_project_click,
-            on_project_double_click=self._on_project_double_click,
             on_project_context_menu=self._show_project_context_menu,
             on_project_open=self._on_project_open,
+            on_selection_change=self._on_selection_change,
             on_view_change=self._on_view_mode_change,
             view_mode=self.view_mode,
             grid_columns=self.grid_columns
@@ -276,8 +285,7 @@ class ProdexApp:
         
         self.root.bind(f"<{mod}-n>", lambda e: self._run(self._import_folder))
         self.root.bind(f"<{mod}-f>", lambda e: self._run(self._focus_search))
-        self.root.bind(f"<{mod}-o>", lambda e: self._run(self._open_in_editor))
-        self.root.bind(f"<{mod}-t>", lambda e: self._run(self._open_in_terminal))
+        self.root.bind(f"<{mod}-o>", lambda e: self._run(self._open_in_sublime_text))
         self.root.bind(f"<{mod}-p>", lambda e: self._run(self._toggle_pin))
         self.root.bind(f"<{mod}-Shift-F>", lambda e: self._run(self._clear_filters))
         self.root.bind(f"<{mod}-backslash>", lambda e: self._run(self._toggle_sidebar))
@@ -385,7 +393,7 @@ class ProdexApp:
     def _clear_selection(self):
         self.selected_project = None
         self.mainbar.clear_selection()
-    
+
     def _navigate_projects(self, direction: int):
         if not self.projects:
             return
@@ -394,22 +402,44 @@ class ProdexApp:
             idx = max(0, min(len(self.projects) - 1, idx + direction))
         else:
             idx = 0 if direction > 0 else len(self.projects) - 1
-        self._on_project_click(self.projects[idx])
+        self.mainbar.focus_project(self.projects[idx])
     
     def _activate_selected(self):
         if self.selected_project:
-            self._open_in_editor(self.selected_project)
+            self._open_in_sublime_text(self.selected_project)
     
     def _on_project_click(self, project: Project):
+        # The card body click focuses the project (the menu / shortcuts act on
+        # it). The bulk selection is the checkbox.
         self.selected_project = project
-        self.mainbar.highlight_selected(project)
+
+    def _on_selection_change(self, projects: list[Project]):
+        """The card checkboxes changed - keep the menu in sync."""
+        self._update_project_menu()
+
+    def _update_project_menu(self):
+        """Enable / label the bulk entry from the current checkbox selection."""
+        if not getattr(self, "_proj_menu", None):
+            return
+        count = self.mainbar.get_selected_count()
+        self._proj_menu.entryconfig(
+            self._bulk_edit_index,
+            label=t("project_bulk_edit_categories", count=count),
+            state=tk.NORMAL if count else tk.DISABLED)
+
+    def _bulk_edit_categories_from_menu(self):
+        """Bulk edit the categories of every checked card."""
+        selected = self.mainbar.get_selected_projects()
+        if selected:
+            self._bulk_edit_categories(selected)
     
-    def _on_project_double_click(self, project: Project):
-        self._open_in_editor(project)
+    def _edit_project_from_menu(self):
+        """Edit the currently selected project from the Project menu."""
+        self._edit_project_categories(self.selected_project)
     
     def _on_project_open(self, project: Project):
         """Open a project from its card action button."""
-        self._open_in_editor(project)
+        self._open_in_sublime_text(project)
     
     def _on_view_mode_change(self, mode: str):
         """Persist mainbar view mode so it survives UI rebuilds."""
@@ -468,19 +498,30 @@ class ProdexApp:
 
         added = 0
         skipped = 0
+        imported_projects = []
         for folder in folders:
             try:
-                create_project(name=folder.name, path=str(folder))
+                p = create_project(name=folder.name, path=str(folder))
                 added += 1
+                imported_projects.append(p)
             except sqlite3.IntegrityError:
                 skipped += 1        # path already in the db
+                # Keep the existing project in the batch: a repeated import
+                # must still open the bulk category editor.
+                existing = get_project_by_path(str(folder))
+                if existing:
+                    imported_projects.append(existing)
             except Exception as e:
                 print(t("msg_failed_import", folder=folder, error=e))
         self._refresh_all()
 
-        messagebox.showinfo(t("app_title"),
-                             t("msg_bulk_import_done", folder=root_dir,
-                               total=len(folders), added=added, skipped=skipped))
+        # After bulk import, auto-select the imported projects and open the
+        # bulk category editor - also when every folder was already known.
+        if imported_projects:
+            self.mainbar.selected_projects = {p.id for p in imported_projects}
+            self.mainbar._update_highlight()
+            self._on_selection_change(self.mainbar.get_selected_projects())
+            self._bulk_edit_categories(imported_projects)
 
     def _manage_categories(self):
         all_cats = get_all_categories()
@@ -510,54 +551,44 @@ class ProdexApp:
                 delete_project(project.id, hard=True)
                 self._refresh_all()
     
-    def _open_in_editor(self, project: Project = None):
+    def _open_in_sublime_text(self, project: Project = None):
+        """Open project in Sublime Text. First tries to find *.sublime-project file."""
         project = project or self.selected_project
         if not project:
             return
         
         record_open(project.id)
         
+        # Look for *.sublime-project file first
+        project_path = Path(project.path)
+        sublime_project_files = list(project_path.glob("*.sublime-project"))
+        target = sublime_project_files[0] if sublime_project_files else project_path
+        
         editor_path = CONFIG.sublime_text_path or self._find_sublime_text()
         if editor_path:
             try:
-                subprocess.Popen([editor_path, project.path])
+                subprocess.Popen([editor_path, str(target)])
                 return
             except Exception:
                 pass
         
+        # Fallback to VS Code
         try:
-            subprocess.Popen(["code", project.path])
+            subprocess.Popen(["code", str(target)])
             return
         except Exception:
             pass
         
+        # Fallback to system default
         try:
             if os.name == 'posix':
-                subprocess.Popen(["open", project.path] if __import__('platform').system() == 'Darwin'
-                                 else ["xdg-open", project.path])
+                subprocess.Popen(["open", str(target)] if __import__('platform').system() == 'Darwin'
+                                 else ["xdg-open", str(target)])
             else:
-                os.startfile(project.path)
+                os.startfile(str(target))
         except Exception as e:
             messagebox.showerror(t("app_title"), t("msg_error_open_project", error=e))
-    
-    def _open_in_terminal(self, project: Project = None):
-        project = project or self.selected_project
-        if not project:
-            return
-        
-        import platform
-        system = platform.system()
-        
-        try:
-            if system == "Darwin":
-                subprocess.Popen(["osascript", "-e", f'tell app "Terminal" to do script "cd {project.path}"'])
-            elif system == "Windows":
-                subprocess.Popen(["wt", "-d", project.path])
-            else:
-                subprocess.Popen(["gnome-terminal", "--working-directory", project.path])
-        except Exception as e:
-            messagebox.showerror(t("app_title"), t("msg_error_open_terminal", error=e))
-    
+
     def _open_in_sublime_merge(self, project: Project = None):
         project = project or self.selected_project
         if not project:
@@ -647,17 +678,45 @@ class ProdexApp:
         messagebox.showinfo(t("about_title"), t("about_content", version=CONFIG.version))
     
     def _show_project_context_menu(self, project: Project, x: int, y: int):
-        menu = ContextMenu(self.root, [
-            {"label": t("project_open_editor"), "command": lambda: self._open_in_editor(project)},
-            {"label": t("project_open_terminal"), "command": lambda: self._open_in_terminal(project)},
-            {"label": t("project_open_sublime_merge"), "command": lambda: self._open_in_sublime_merge(project)},
+        """Right-click menu of a project card.
+
+        "Edit Project..." is always the first entry. When more than one card
+        is checked, the bulk entries act on every checked project.
+        """
+        selected = self.mainbar.get_selected_projects()
+        is_multi = len(selected) > 1
+
+        items = [{"label": t("project_edit"),
+                  "command": lambda: self._edit_project_categories(project)}]
+
+        if is_multi:
+            items.append({"label": t("project_bulk_edit_categories", count=len(selected)),
+                          "command": lambda: self._bulk_edit_categories(selected)})
+
+        items.append({"separator": True})
+        items.extend([
+            {"label": t("project_open_sublime_text"),
+             "command": lambda: self._open_in_sublime_text(project)},
+            {"label": t("project_open_sublime_merge"),
+             "command": lambda: self._open_in_sublime_merge(project)},
             {"separator": True},
-            {"label": t("project_pin"), "command": lambda: self._toggle_pin(project)},
-            {"label": t("project_archive"), "command": lambda: self._archive_project(project)},
-            {"label": t("project_delete"), "command": lambda: self._delete_project(project)},
-            {"separator": True},
-            {"label": t("project_edit"), "command": lambda: self._edit_project_categories(project)},
         ])
+
+        if is_multi:
+            # Pin / archive / delete apply to every checked project
+            items.extend([
+                {"label": t("project_pin"), "command": lambda: self._bulk_toggle_pin(selected)},
+                {"label": t("project_archive"), "command": lambda: self._bulk_archive(selected)},
+                {"label": t("project_delete"), "command": lambda: self._bulk_delete(selected)},
+            ])
+        else:
+            items.extend([
+                {"label": t("project_pin"), "command": lambda: self._toggle_pin(project)},
+                {"label": t("project_archive"), "command": lambda: self._archive_project(project)},
+                {"label": t("project_delete"), "command": lambda: self._delete_project(project)},
+            ])
+
+        menu = ContextMenu(self.root, items)
         menu.show(x, y)
     
     def _edit_project_categories(self, project: Project):
@@ -684,12 +743,59 @@ class ProdexApp:
             update_project_categories(project.id, dialog.result["categories"])
             self._refresh_all()
 
+    def _bulk_edit_categories(self, projects: list[Project]):
+        """Bulk edit categories for multiple selected projects."""
+        all_keys = get_category_keys()
+        all_values = {}
+        for key in all_keys:
+            all_values[key] = get_category_values(key)
+
+        # Collect existing categories from all selected projects
+        all_categories = set()
+        for p in projects:
+            all_categories.update(p.categories)
+
+        dialog = BulkCategoryDialog(self.root, list(all_categories), all_keys,
+                                     all_values, count=len(projects))
+        self.root.wait_window(dialog)
+        if dialog.result is not None:
+            # Apply the checked categories to all projects
+            for p in projects:
+                update_project_categories(p.id, dialog.result)
+            self._refresh_all()
+
+    def _bulk_toggle_pin(self, projects: list[Project]):
+        for p in projects:
+            update_project(p.id, is_pinned=not p.is_pinned)
+        self._refresh_all()
+
+    def _bulk_archive(self, projects: list[Project]):
+        if messagebox.askyesno(t("app_title"), 
+                               t("msg_confirm_archive_project", name=f"{len(projects)} projects")):
+            for p in projects:
+                update_project(p.id, is_archived=True)
+            self._refresh_all()
+
+    def _bulk_delete(self, projects: list[Project]):
+        if messagebox.askyesno(t("app_title"),
+                               t("msg_confirm_delete_project", name=f"{len(projects)} projects")):
+            for p in projects:
+                delete_project(p.id, hard=True)
+            self._refresh_all()
+
 
 def main():
     """Application entry point."""
     # Set className for WM_CLASS so Xfce docklike plugin can match .desktop file
     # Tkinter automatically capitalizes the first letter (e.g., "prodex" -> "Prodex")
     root = tk.Tk(className="prodex")
+    try:
+        root.attributes("-zoomed", True)  # Linux (some WMs)
+    except tk.TclError:
+        try:
+            root.state("zoomed")  # Windows
+        except tk.TclError:
+            pass  # Fallback: use default size
     app = ProdexApp(root)
     root.mainloop()
 

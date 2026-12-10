@@ -282,6 +282,15 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
         style.map(f"{name}.TGhost.TButton",
             background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])]
         )
+        # The selection checkbox sits on the card surface too
+        style.configure(f"{name}.TCheckbutton",
+            background=colors[bg], foreground=colors["text_secondary"],
+            font=(family, fonts["body"]), borderwidth=0
+        )
+        style.map(f"{name}.TCheckbutton",
+            background=[("active", colors[bg])],
+            foreground=[("disabled", colors["text_muted"])]
+        )
     
     style.configure("Danger.TButton",
         background=colors["error"], foreground=colors["text_inverse"],

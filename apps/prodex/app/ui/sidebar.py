@@ -11,7 +11,7 @@ from app.db import (
 from app.i18n import t
 from app.ui.theme import get_colors, get_icon, Spacing, Typography
 from app.ui.color import category_colors
-from app.ui.components import FlowFrame, SearchEntry, ToolTip
+from app.ui.widgets import FlowFrame, SearchEntry, ToolTip
 
 
 class Sidebar:
