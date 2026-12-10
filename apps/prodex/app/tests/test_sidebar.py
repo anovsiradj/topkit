@@ -212,6 +212,71 @@ class TestSidebarBadgeWrapping(unittest.TestCase):
         self.assertEqual(clicked, ["language:python"])
 
 
+class TestSidebarSelectionSection(unittest.TestCase):
+    """The 'Selected Items' section of the sidebar."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.geometry("800x600+40+40")
+        self.root.deiconify()
+        setup_theme(self.root)
+        frame = ttk.Frame(self.root, width=240)
+        frame.pack_propagate(False)
+        frame.pack(side=tk.LEFT, fill=tk.Y)
+        self.cleared = []
+        self.sidebar = Sidebar(frame,
+                               on_clear_selection=lambda: self.cleared.append(True))
+        self.root.update()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _labels(self):
+        """The labels of the selection section."""
+        if self.sidebar.selection_frame is None:
+            return []
+        labels = []
+        for child in self.sidebar.selection_frame.winfo_children():
+            labels.extend(w for w in child.winfo_children()
+                          if w.winfo_class() == "TLabel")
+        return labels
+
+    def test_the_section_is_hidden_while_nothing_is_checked(self):
+        self.assertIsNone(self.sidebar.selection_frame)
+
+    def test_the_section_shows_the_number_of_checked_cards(self):
+        self.sidebar.set_selected_count(3)
+        self.root.update()
+        self.assertIsNotNone(self.sidebar.selection_frame)
+        texts = [str(label.cget("text")) for label in self._labels()]
+        self.assertTrue(any("3" in text for text in texts),
+                        f"the count is missing from {texts}")
+
+    def test_the_section_disappears_again(self):
+        self.sidebar.set_selected_count(2)
+        self.root.update()
+        self.sidebar.set_selected_count(0)
+        self.root.update()
+        self.assertIsNone(self.sidebar.selection_frame)
+
+    def test_the_clear_button_clears_the_selection(self):
+        self.sidebar.set_selected_count(2)
+        self.root.update()
+        header = self.sidebar.selection_frame.winfo_children()[0]
+        buttons = [w for w in header.winfo_children()
+                   if w.winfo_class() == "TButton"]
+        self.assertEqual(len(buttons), 1, "the section carries a Clear button")
+        buttons[0].invoke()
+        self.assertEqual(self.cleared, [True])
+
+    def test_the_section_sits_above_the_active_filters(self):
+        self.sidebar.set_selected_count(2)
+        self.sidebar.set_filters({"language": ["python"]})
+        self.root.update()
+        self.assertLess(self.sidebar.selection_frame.winfo_rooty(),
+                        self.sidebar.filters_frame.winfo_rooty())
+
+
 class TestCategoryBadge(unittest.TestCase):
     """Test CategoryBadge component."""
 

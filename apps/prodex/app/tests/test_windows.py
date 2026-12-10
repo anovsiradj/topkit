@@ -204,6 +204,38 @@ class TestAppRefresh(unittest.TestCase):
         # Should not crash
 
 
+class TestBulkSelection(unittest.TestCase):
+    """The bulk selection round trip: check a card -> the sidebar shows it
+    -> Clear removes it again."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        setup_theme(self.root)
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+        self.app = ProdexApp(self.root)
+        create_project("alpha", "/tmp/prodex-bulk/alpha")
+        self.app._refresh_all()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def test_checking_a_card_shows_the_count_in_the_sidebar(self):
+        self.app.mainbar._on_project_checked(self.app.projects[0], True)
+        self.assertEqual(self.app.sidebar.selected_count, 1)
+        self.assertIsNotNone(self.app.sidebar.selection_frame)
+
+    def test_the_clear_button_clears_the_checked_cards(self):
+        self.app.mainbar._on_project_checked(self.app.projects[0], True)
+        self.app.sidebar._on_clear_selection_clicked()
+        self.assertEqual(self.app.mainbar.get_selected_count(), 0)
+        self.assertEqual(self.app.sidebar.selected_count, 0)
+        self.assertIsNone(self.app.sidebar.selection_frame)
+
+
 class TestSearchAndFilter(unittest.TestCase):
     """Test search and filter functionality."""
 

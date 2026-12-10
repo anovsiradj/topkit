@@ -151,6 +151,43 @@ class TestThemeSetup(unittest.TestCase):
         self.assertIn("body", style.fonts)
 
 
+class TestCardCheckboxStyle(unittest.TestCase):
+    """The card checkbox is drawn with ttkbootstrap's artwork."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.style = setup_theme(self.root, "light")
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def test_the_checkbox_has_a_ttkbootstrap_indicator(self):
+        self.assertIn("Card.TCheckbutton.indicator.light",
+                      self.style.element_names())
+
+    def test_the_indicator_is_used_by_the_style_layout(self):
+        layout = self.style.layout("Card.TCheckbutton")
+        children = [element[0] for element in layout[0][1]["children"]]
+        self.assertIn("Card.TCheckbutton.indicator.light", children)
+
+    def test_the_checkbutton_uses_the_styled_class(self):
+        check = ttk.Checkbutton(self.root, style="Card.TCheckbutton")
+        self.assertEqual(check.cget("style"), "Card.TCheckbutton")
+
+    def test_the_indicator_images_survive_a_theme_switch(self):
+        """A garbage collected PhotoImage leaves the indicator blank, so the
+        hosts that own the images have to outlive the style object."""
+        before = {name for name in self.root.tk.call("image", "names")
+                  if name.startswith("pyimage")}
+        setup_theme(self.root, "dark")
+        setup_theme(self.root, "light")
+        after = {name for name in self.root.tk.call("image", "names")
+                 if name.startswith("pyimage")}
+        self.assertTrue(before <= after,
+                        "the light theme's images were collected")
+
+
 class TestSystemThemeDetection(unittest.TestCase):
     """Test system theme detection."""
 

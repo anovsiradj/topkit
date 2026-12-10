@@ -201,6 +201,29 @@ class TestMainbar(unittest.TestCase):
         self.assertEqual(opened, [], "a card click must not open the editor")
         self.assertEqual(mainbar.selected_project.id, 1)
 
+    def test_a_checked_card_shows_the_selected_style(self):
+        """The checked card is the checked indicator on the card itself."""
+        mainbar = Mainbar(self.root, view_mode="list")
+        mainbar.refresh([Project(id=1, name="P1", path="/path/1")])
+        card = list(mainbar._all_cards())[0]
+
+        self.assertEqual(card.cget("style"), "Card.TFrame")
+        card.set_checked(True)
+        self.assertEqual(card.cget("style"), "CardSelected.TFrame")
+        self.assertEqual(card._check_button.cget("style"),
+                         "CardSelected.TCheckbutton")
+
+        card.set_checked(False)
+        self.assertEqual(card.cget("style"), "Card.TFrame")
+
+    def test_checking_a_card_marks_it_as_selected(self):
+        mainbar = Mainbar(self.root, view_mode="list")
+        projects = [Project(id=1, name="P1", path="/path/1")]
+        mainbar.refresh(projects)
+        mainbar._on_project_checked(projects[0], True)
+        card = list(mainbar._all_cards())[0]
+        self.assertEqual(card.cget("style"), "CardSelected.TFrame")
+
     def test_clear_selection(self):
         mainbar = Mainbar(self.root)
         projects = [
