@@ -19,7 +19,7 @@ if __name__ == '__main__':
         'app.tests.test_theme',
         'app.tests.test_theme_switching',
         'app.tests.test_database',
-        'app.tests.test_components',
+        'app.tests.test_widgets',
         'app.tests.test_windows',
         'app.tests.test_sidebar',
         'app.tests.test_mainbar',

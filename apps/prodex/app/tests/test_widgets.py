@@ -1,4 +1,4 @@
-"""Tests for app.ui.components - UI components."""
+"""Tests for app.ui.widgets - reusable UI widgets."""
 
 from __future__ import annotations
 import sys
@@ -10,7 +10,7 @@ from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from app.ui.components import (
+from app.ui.widgets import (
     SearchEntry, CategoryInput, CategoryChip, EmptyState,
     ProjectDialog, CategoryDialog, ContextMenu, ToolTip,
     EllipsisLabel, WrapEllipsisLabel
@@ -78,7 +78,7 @@ class TestSearchEntry(unittest.TestCase):
 
 
 class TestCategoryInput(unittest.TestCase):
-    """Test CategoryInput component."""
+    """Test CategoryInput component (datalist-like: free text with filtered suggestions)."""
 
     def setUp(self):
         self.root = tk.Tk()
@@ -133,82 +133,101 @@ class TestCategoryInput(unittest.TestCase):
         self.assertEqual(cat.pack_slaves(), [row, cat.chips_frame],
                          "chips must sit below the input row")
 
-    # ---------- keyboard navigation of the autocomplete ----------
+    # ---------- datalist-like suggestions (no keyboard navigation) ----------
 
-    class _Key:
-        def __init__(self, keysym):
+    class _Event:
+        def __init__(self, keysym="", widget=None):
             self.keysym = keysym
+            self.widget = widget
 
-    def _event(self, keysym="Down", widget=None):
-        return type("E", (), {"keysym": keysym, "widget": widget})()
-
-    def test_key_autocomplete_is_keyboard_driven(self):
-        cat = self._make()
+    def test_suggestions_filter_as_you_type(self):
+        cat = CategoryInput(
+            self.root,
+            get_keys=lambda: ['language', 'framework', 'database', 'runtime'],
+            get_values=lambda k: {'language': ['python', 'javascript', 'go', 'rust']}.get(k, [])
+        )
         cat.key_entry.focus_set()
         cat.key_var.set("lang")
         cat._show_suggestions("key")
         self.root.update()
+        # suggestions filter by substring match
         self.assertEqual(cat._suggestions, ["language"])
-        self.assertEqual(cat._active, 0, "first match is pre-selected")
-
+        
+        cat.key_var.set("frame")
+        cat._show_suggestions("key")
+        self.root.update()
+        self.assertEqual(cat._suggestions, ["framework"])
+        
         cat.key_var.set("")
         cat._show_suggestions("key")
-        self.assertEqual(cat._suggestions, ["language", "framework", "database"])
-        cat._on_move_active(self._Key("Down"))
-        self.assertEqual(cat._active, 1)
-        cat._on_move_active(self._Key("Down"))
-        self.assertEqual(cat._active, 2, "clamps at the last item")
-        cat._on_move_active(self._Key("Up"))
-        self.assertEqual(cat._active, 1)
+        self.root.update()
+        # all keys shown when empty query
+        self.assertEqual(set(cat._suggestions), {"language", "framework", "database", "runtime"})
 
-    def test_enter_selects_the_highlighted_key(self):
-        cat = self._make()
-        cat._suggestion_mode = "key"
-        cat._show_suggestions("key")
-        cat._on_move_active(self._Key("Down"))
-        cat._on_key_return(self._event("Return", cat.key_entry))
-        self.assertEqual(cat.key_var.get(), "framework")
-        self.assertIn(cat.value_entry, (self.root.focus_get(), cat.value_entry))
-
-    def test_tab_selects_the_highlighted_key(self):
-        cat = self._make()
-        cat._show_suggestions("key")
-        cat._on_move_active(self._Key("Down"))
-        cat._on_key_tab(self._event("Tab", cat.key_entry))
-        self.assertEqual(cat.key_var.get(), "framework")
-
-    def test_enter_selects_the_highlighted_value(self):
-        cat = self._make()
+    def test_value_suggestions_filter_by_key(self):
+        cat = CategoryInput(
+            self.root,
+            get_keys=lambda: ['language', 'framework'],
+            get_values=lambda k: {'language': ['python', 'javascript', 'go', 'rust']}.get(k, [])
+        )
         cat.key_var.set("language")
+        cat.value_var.set("py")
         cat._show_suggestions("value")
-        cat._on_move_active(self._Key("Down"))
-        cat._on_value_return(self._event("Return", cat.value_entry))
-        self.assertEqual(cat.value_var.get(), "js")
+        self.root.update()
+        self.assertEqual(cat._suggestions, ["python"])
+        
+        cat.value_var.set("ja")
+        cat._show_suggestions("value")
+        self.root.update()
+        self.assertEqual(cat._suggestions, ["javascript"])
+        
+        cat.value_var.set("")
+        cat._show_suggestions("value")
+        self.root.update()
+        self.assertEqual(set(cat._suggestions), {"python", "javascript", "go", "rust"})
 
-    def test_selecting_a_key_keeps_the_value_suggestions_open(self):
-        """REGRESSION: the key entry's 200ms focus-out hide timer used to wipe
-        the value list that had just been opened."""
-        cat = self._make()
-        cat.key_entry.focus_set()
+    def test_click_suggestion_fills_entry(self):
+        """Clicking a suggestion fills the entry (datalist-like)."""
+        cat = CategoryInput(
+            self.root,
+            get_keys=lambda: ['language', 'framework'],
+            get_values=lambda k: {'language': ['python', 'javascript']}.get(k, [])
+        )
         cat.key_var.set("lang")
         cat._show_suggestions("key")
-        cat._on_key_return(self._event("Return", cat.key_entry))
         self.root.update()
-        self.assertEqual(cat._suggestions, ["python", "js", "go"],
-                         "value suggestions must survive the focus change")
+        
+        # Simulate clicking the "language" suggestion (index 0)
+        cat._pick(0)
+        self.assertEqual(cat.key_var.get(), "language")
+        # After picking key, focus moves to value entry and mode changes to "value"
+        self.assertEqual(cat._suggestion_mode, "value")
+        self.root.update()
 
-    def test_escape_closes_the_list(self):
-        cat = self._make()
+    def test_escape_closes_suggestions(self):
+        cat = CategoryInput(
+            self.root,
+            get_keys=lambda: ['language', 'framework'],
+            get_values=lambda k: []
+        )
         cat._show_suggestions("key")
-        cat._on_escape(self._event("Escape"))
+        self.root.update()
+        self.assertIsNotNone(cat.suggestion_window)
+        
+        cat._on_escape(type("E", (), {"keysym": "Escape"})())
+        self.root.update()
         self.assertEqual(cat._suggestions, [])
         self.assertIsNone(cat.suggestion_window)
 
     def test_only_one_hide_timer_is_pending(self):
-        cat = self._make()
-        cat._on_focus_out(self._event("FocusOut", cat.key_entry))
+        cat = CategoryInput(
+            self.root,
+            get_keys=lambda: ['language', 'framework'],
+            get_values=lambda k: []
+        )
+        cat._on_focus_out(type("E", (), {"widget": cat.key_entry})())
         first = cat._hide_timer
-        cat._on_focus_out(self._event("FocusOut", cat.value_entry))
+        cat._on_focus_out(type("E", (), {"widget": cat.value_entry})())
         second = cat._hide_timer
         self.assertIsNotNone(second)
         self.assertNotEqual(first, second)
@@ -216,8 +235,12 @@ class TestCategoryInput(unittest.TestCase):
     def test_destroy_cancels_the_hide_timer(self):
         """REGRESSION: an orphaned after() fired after the dialog was closed
         ('invalid command name ..._hide_suggestions')."""
-        cat = self._make()
-        cat._on_focus_out(self._event("FocusOut", cat.key_entry))
+        cat = CategoryInput(
+            self.root,
+            get_keys=lambda: ['language', 'framework'],
+            get_values=lambda k: []
+        )
+        cat._on_focus_out(type("E", (), {"widget": cat.key_entry})())
         self.assertIsNotNone(cat._hide_timer)
         cat._on_destroy()
         self.assertIsNone(cat._hide_timer)
@@ -334,14 +357,14 @@ class TestDialogs(unittest.TestCase):
 
     @tolerant_grab
     def test_base_dialog(self):
-        from app.ui.components import BaseDialog
+        from app.ui.widgets import BaseDialog
         dialog = BaseDialog(self.root, "Test", 300, 200)
         self.assertEqual(dialog.title(), "Test")
         dialog.cancel()
 
     @tolerant_grab
     def test_project_dialog(self):
-        from app.ui.components import ProjectDialog
+        from app.ui.widgets import ProjectDialog
         dialog = ProjectDialog(self.root)
         self.assertEqual(dialog.title(), "Add Project")
         dialog.cancel()
@@ -349,7 +372,7 @@ class TestDialogs(unittest.TestCase):
     @tolerant_grab
     def test_project_dialog_is_localised(self):
         """REGRESSION: the dialog labels used to be hardcoded English."""
-        from app.ui.components import ProjectDialog
+        from app.ui.widgets import ProjectDialog
         from app.i18n import set_language
 
         labels = []
@@ -372,7 +395,7 @@ class TestDialogs(unittest.TestCase):
 
     @tolerant_grab
     def test_category_dialog(self):
-        from app.ui.components import CategoryDialog
+        from app.ui.widgets import CategoryDialog
         dialog = CategoryDialog(self.root, {"language": ["python", "js"]})
         self.assertEqual(dialog.title(), "Manage Categories")
         dialog.ok()
@@ -380,7 +403,7 @@ class TestDialogs(unittest.TestCase):
     @tolerant_grab
     def test_category_dialog_is_localised(self):
         """REGRESSION: dialog chrome used to be hardcoded English."""
-        from app.ui.components import CategoryDialog
+        from app.ui.widgets import CategoryDialog
         from app.i18n import set_language
 
         for lang, expected in (("en", "Category Keys & Values"), ("id", "Kunci & Nilai Kategori")):
@@ -405,7 +428,7 @@ class TestDialogs(unittest.TestCase):
         """REGRESSION: the dialog used inline HSV math with a saturated
         foreground on a tint of the same hue (contrast ~1.1) and an unstable
         hash() seed. It must use the centralized color utility."""
-        from app.ui.components import CategoryDialog
+        from app.ui.widgets import CategoryDialog
         from app.ui.color import category_colors
 
         dialog = CategoryDialog(self.root, {"language": ["python", "js"]})
@@ -429,6 +452,79 @@ class TestDialogs(unittest.TestCase):
             self.assertEqual(fg, expected_fg)
             self.assertEqual(bg, expected_bg)
         dialog.ok()
+
+
+class TestBulkCategoryDialog(unittest.TestCase):
+    """The bulk category editor."""
+
+    def setUp(self):
+        from app.i18n import set_language
+        set_language("en")
+        self.root = tk.Tk()
+        self.root.withdraw()
+        from app.ui.theme import setup_theme
+        setup_theme(self.root)
+
+    def tearDown(self):
+        self.root.destroy()
+
+    @tolerant_grab
+    def test_uses_the_same_input_as_the_project_form(self):
+        """REGRESSION: the bulk editor used plain entries - it must reuse
+        CategoryInput so the autocomplete is identical to the project form."""
+        from app.ui.widgets import BulkCategoryDialog, CategoryInput
+
+        dialog = BulkCategoryDialog(self.root, [], ["language"],
+                                    {"language": ["python"]}, count=2)
+        self.assertIsInstance(dialog.cat_input, CategoryInput)
+        dialog.cancel()
+
+    @tolerant_grab
+    def test_the_key_entry_suggests_existing_keys(self):
+        from app.ui.widgets import BulkCategoryDialog
+
+        dialog = BulkCategoryDialog(self.root, [], ["language", "framework"],
+                                    {"language": ["python"]}, count=2)
+        dialog.cat_input.key_var.set("lang")
+        dialog.cat_input._show_suggestions("key")
+        self.assertEqual(dialog.cat_input._suggestions, ["language"])
+        dialog.cancel()
+
+    @tolerant_grab
+    def test_the_value_entry_suggests_existing_values(self):
+        from app.ui.widgets import BulkCategoryDialog
+
+        dialog = BulkCategoryDialog(self.root, [], ["language"],
+                                    {"language": ["python", "go"]}, count=2)
+        dialog.cat_input.key_var.set("language")
+        dialog.cat_input.value_var.set("py")
+        dialog.cat_input._show_suggestions("value")
+        self.assertEqual(dialog.cat_input._suggestions, ["python"])
+        dialog.cancel()
+
+    @tolerant_grab
+    def test_the_existing_categories_are_checked(self):
+        from app.ui.widgets import BulkCategoryDialog
+
+        dialog = BulkCategoryDialog(self.root,
+                                    ["language:python", "framework:django"],
+                                    ["language"], {"language": ["python"]}, count=2)
+        self.assertEqual(sorted(dialog.cat_input.get_categories()),
+                         ["framework:django", "language:python"])
+
+        # unchecking a category removes it from the result
+        dialog.cat_input._check_vars["language:python"].set(False)
+        self.assertEqual(dialog.cat_input.get_categories(), ["framework:django"])
+        dialog.cancel()
+
+    @tolerant_grab
+    def test_apply_returns_the_checked_categories(self):
+        from app.ui.widgets import BulkCategoryDialog
+
+        dialog = BulkCategoryDialog(self.root, ["language:python"],
+                                    ["language"], {"language": ["python"]}, count=2)
+        dialog._apply()
+        self.assertEqual(dialog.result, ["language:python"])
 
 
 class TestContextMenu(unittest.TestCase):

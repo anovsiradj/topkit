@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from app.ui.mainbar import (Mainbar, Card, GRID_ASPECT_RATIO,
                             DESCRIPTION_MAX_LINES)
 from app.ui.sidebar import Sidebar
-from app.ui.components import EllipsisLabel, WrapEllipsisLabel
+from app.ui.widgets import EllipsisLabel, WrapEllipsisLabel
 from app.ui.theme import setup_theme, ICONS
 from app.ui.color import category_colors, hex_to_rgb
 from app.db import Project, get_conn, create_project, get_setting, set_setting

@@ -67,13 +67,6 @@ class TestMainbar(unittest.TestCase):
         mainbar._on_project_opened(Project(id=1, name="P1", path="/path/1"))
         self.assertEqual(opened, ["P1"])
 
-    def test_open_action_falls_back_to_double_click(self):
-        opened = []
-        mainbar = Mainbar(self.root,
-                          on_project_double_click=lambda p: opened.append(p.name))
-        mainbar._on_project_opened(Project(id=1, name="P1", path="/path/1"))
-        self.assertEqual(opened, ["P1"])
-
     def test_refresh_empty(self):
         mainbar = Mainbar(self.root)
         mainbar.refresh([])
@@ -119,21 +112,20 @@ class TestMainbar(unittest.TestCase):
             Project(id=2, name="P2", path="/path/2"),
         ]
         mainbar.refresh(projects)
-        mainbar.highlight_selected(projects[0])
+        mainbar.focus_project(projects[0])
         # Should not crash
 
     def test_selection_survives_a_refresh(self):
-        """REGRESSION: cards are recreated on every refresh, so the selection
+        """REGRESSION: cards are recreated on every refresh, so the focus
         highlight was lost (and keyboard shortcuts acted on an invisible
         selection) after a view switch, filter change or theme change."""
         mainbar = Mainbar(self.root, view_mode="list")
-        mainbar.on_project_click = mainbar.highlight_selected   # as ProdexApp wires
         projects = [
             Project(id=1, name="P1", path="/path/1"),
             Project(id=2, name="P2", path="/path/2"),
         ]
         mainbar.refresh(projects)
-        mainbar._on_project_clicked(projects[1])
+        mainbar.focus_project(projects[1])
         self.assertEqual(mainbar.selected_project.id, 2)
         self.assertTrue([c for c in mainbar._all_cards() if c._selected])
 
@@ -143,6 +135,71 @@ class TestMainbar(unittest.TestCase):
                          "selection highlight was lost after the view switch")
         self.assertEqual(selected[0].project.id, 2)
         self.assertEqual(selected[0].cget("style"), "CardSelected.TFrame")
+
+    def test_checkbox_toggles_the_bulk_selection(self):
+        """The card checkbox is the selection control for bulk operations."""
+        mainbar = Mainbar(self.root, view_mode="list")
+        projects = [
+            Project(id=1, name="P1", path="/path/1"),
+            Project(id=2, name="P2", path="/path/2"),
+        ]
+        mainbar.refresh(projects)
+
+        mainbar._on_project_checked(projects[0], True)
+        mainbar._on_project_checked(projects[1], True)
+        self.assertEqual(mainbar.get_selected_count(), 2)
+        self.assertEqual([p.id for p in mainbar.get_selected_projects()], [1, 2])
+
+        # unchecking removes it again
+        mainbar._on_project_checked(projects[0], False)
+        self.assertEqual(mainbar.get_selected_count(), 1)
+        self.assertEqual(mainbar.get_selected_projects()[0].id, 2)
+
+    def test_the_checkbox_shows_the_selection_state(self):
+        """The card carries a real checkbox, left of the editor button."""
+        mainbar = Mainbar(self.root, view_mode="list")
+        mainbar.refresh([Project(id=1, name="P1", path="/path/1")])
+        card = list(mainbar._all_cards())[0]
+
+        self.assertEqual(card._check_var.get(), False)
+        card.set_checked(True)
+        self.assertEqual(card._check_var.get(), True,
+                         "the checkbox must mirror the bulk selection")
+        card.set_checked(False)
+        self.assertEqual(card._check_var.get(), False)
+
+    def test_clicking_the_checkbox_updates_the_selection(self):
+        """Clicking the checkbox calls back into the mainbar."""
+        toggled = []
+        card = Card(self.root, Project(id=1, name="P1", path="/path/1"),
+                    on_check=lambda p, checked: toggled.append((p.id, checked)))
+        card._check_var.set(True)
+        card._on_check_toggled()
+        self.assertEqual(toggled, [(1, True)])
+
+    def test_the_checkbox_sits_left_of_the_editor_button(self):
+        """The checkbox is the first widget of the action group, the editor
+        button comes after it."""
+        card = Card(self.root, Project(id=1, name="P1", path="/path/1"))
+        actions = card._action_buttons[0].master
+        children = actions.winfo_children()
+        self.assertEqual(children[0], card._check_button,
+                         "the checkbox must be the leftmost widget")
+        self.assertEqual(children[1], card._action_buttons[0],
+                         "the editor button comes right after the checkbox")
+
+    def test_a_card_click_focuses_but_does_not_open(self):
+        """The double-click-to-open binding was removed: a card click only
+        focuses the card, the open button opens the editor."""
+        mainbar = Mainbar(self.root, view_mode="list")
+        projects = [Project(id=1, name="P1", path="/path/1")]
+        mainbar.refresh(projects)
+
+        opened = []
+        mainbar.on_project_open = lambda p: opened.append(p.id)
+        mainbar._on_project_clicked(projects[0])
+        self.assertEqual(opened, [], "a card click must not open the editor")
+        self.assertEqual(mainbar.selected_project.id, 1)
 
     def test_clear_selection(self):
         mainbar = Mainbar(self.root)
@@ -192,12 +249,13 @@ class TestCard(unittest.TestCase):
         # Binding should be set
         self.assertIsInstance(card.bind("<Button-1>"), str)
 
-    def test_card_double_click(self):
-        clicked = []
+    def test_card_has_no_double_click_binding(self):
+        """REGRESSION: double-clicking a card opened the editor, which was
+        removed - only the explicit open button opens the project."""
         project = Project(id=1, name="Test", path="/path")
-        card = Card(self.root, project, on_double_click=lambda p: clicked.append(p))
-        # Binding should be set
-        self.assertIsInstance(card.bind("<Double-Button-1>"), str)
+        card = Card(self.root, project, on_click=lambda p: None)
+        self.assertEqual(card.bind("<Double-Button-1>"), "",
+                         "the card must not open the editor on double click")
 
     def test_set_selected(self):
         project = Project(id=1, name="Test", path="/path")

@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from app.ui.windows import ProdexApp, main, shortcut_mod
 from app.ui.theme import setup_theme
-from app.ui.components import CategoryInput
+from app.ui.widgets import CategoryInput
 from app.db import Project, get_conn, create_project, add_category, get_project
 from app.tests import tolerant_grab
 from unittest.mock import MagicMock, patch
@@ -405,7 +405,7 @@ class TestCategoryInputIntegration(unittest.TestCase):
 
     @tolerant_grab
     def test_project_dialog_categories(self):
-        from app.ui.components import ProjectDialog
+        from app.ui.widgets import ProjectDialog
         from app.db import get_all_categories, get_category_keys, get_category_values
         
         all_keys = get_category_keys()
@@ -488,13 +488,13 @@ class TestEditProject(unittest.TestCase):
         """REGRESSION: the menu said 'Edit Categories...' while the dialog
         edits the whole project (name, path, description, categories)."""
         from app.ui.windows import ProdexApp
-        from app.ui import components as components_module
+        from app.ui.widgets import context_menu as context_menu_module
         from app.i18n import set_language
 
         app = ProdexApp(self.root)
         project = app.projects[0]
         posted = []
-        original_show = components_module.ContextMenu.show
+        original_show = context_menu_module.ContextMenu.show
 
         def capture(self, x, y):
             posted.append(self)
@@ -505,7 +505,7 @@ class TestEditProject(unittest.TestCase):
                     for i in range(menu.index('end') + 1)
                     if menu.type(i) == 'command']
 
-        components_module.ContextMenu.show = capture
+        context_menu_module.ContextMenu.show = capture
         try:
             for lang, expected in (('en', 'Edit Project...'),
                                    ('id', 'Sunting Proyek...')):
@@ -517,8 +517,39 @@ class TestEditProject(unittest.TestCase):
                 self.assertIn(expected, labels, f"{lang}: {labels}")
                 self.assertNotIn('Edit Categories...', labels)
         finally:
-            components_module.ContextMenu.show = original_show
+            context_menu_module.ContextMenu.show = original_show
             set_language('en')
+            for menu in posted:
+                menu.unpost()
+
+    def test_context_menu_starts_with_edit_project(self):
+        """"Edit Project..." is the first entry of the context menu."""
+        from app.ui.windows import ProdexApp
+        from app.ui.widgets import context_menu as context_menu_module
+
+        app = ProdexApp(self.root)
+        project = app.projects[0]
+        posted = []
+        original_show = context_menu_module.ContextMenu.show
+
+        def capture(self, x, y):
+            posted.append(self)
+            return None
+
+        def command_labels(menu):
+            return [str(menu.entrycget(i, 'label'))
+                    for i in range(menu.index('end') + 1)
+                    if menu.type(i) == 'command']
+
+        context_menu_module.ContextMenu.show = capture
+        try:
+            app._show_project_context_menu(project, 0, 0)
+            labels = command_labels(posted[0])
+            self.assertEqual(labels[0], 'Edit Project...')
+            self.assertIn('Open in Sublime Text', labels)
+            self.assertNotIn('Open in Terminal', labels)
+        finally:
+            context_menu_module.ContextMenu.show = original_show
             for menu in posted:
                 menu.unpost()
 

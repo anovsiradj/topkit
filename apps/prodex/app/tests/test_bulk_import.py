@@ -111,6 +111,18 @@ class TestBulkImport(unittest.TestCase):
         self._info = patch("tkinter.messagebox.showinfo")
         self.info = self._info.start()
         self.addCleanup(self._info.stop)
+        # bulk category dialog is modal - patch it to avoid hanging
+        self._bulk_dialog = patch("app.ui.windows.BulkCategoryDialog")
+        self.bulk_dialog = self._bulk_dialog.start()
+        # Mock the dialog instance to avoid Tkinter wait_window issues
+        mock_dialog = self.bulk_dialog.return_value
+        mock_dialog._w = ".mock_dialog"
+        mock_dialog.result = None
+        # Also patch wait_window to avoid Tkinter waiting for mock window
+        self._wait_window = patch.object(self.root_win, "wait_window", lambda w: None)
+        self._wait_window.start()
+        self.addCleanup(self._bulk_dialog.stop)
+        self.addCleanup(self._wait_window.stop)
 
     def tearDown(self):
         self.root_win.destroy()
@@ -134,15 +146,13 @@ class TestBulkImport(unittest.TestCase):
             sorted(p.path for p in get_projects()),
             sorted(str(self.workspace / name) for name in ("alpha", "beta")))
 
-    def test_reports_the_summary(self):
+    def test_bulk_category_dialog_opens_after_import(self):
+        """After bulk import, bulk category dialog should open."""
         app = self._app()
         with patch("tkinter.filedialog.askdirectory",
                    return_value=str(self.workspace)):
             app._bulk_import_folder()
-        self.assertTrue(self.info.called, "a summary must be shown")
-        message = self.info.call_args[0][1]
-        self.assertIn("2", message)
-        self.assertIn("added", message)
+        self.assertTrue(self.bulk_dialog.called, "bulk category dialog must open after import")
 
     def test_duplicates_are_skipped_not_fatal(self):
         # 'beta' already exists - the batch must still import 'alpha'
@@ -155,7 +165,7 @@ class TestBulkImport(unittest.TestCase):
 
         self.assertEqual(sorted(p.name for p in get_projects()), ["alpha", "beta"])
         self.assertEqual(len(get_projects()), 2)
-        self.assertIn("1", self.info.call_args[0][1])
+        self.assertTrue(self.bulk_dialog.called)
 
     def test_running_twice_adds_nothing_new(self):
         app = self._app()
@@ -166,7 +176,34 @@ class TestBulkImport(unittest.TestCase):
             app._bulk_import_folder()
         self.root_win.update()
         self.assertEqual(len(get_projects()), 2)
-        self.assertIn("0", self.info.call_args[0][1])
+        self.assertTrue(self.bulk_dialog.called)
+
+    def test_running_twice_opens_the_bulk_dialog_again(self):
+        """REGRESSION: the 2nd import found every folder already in the db,
+        so the batch was empty and the bulk category editor never opened."""
+        app = self._app()
+        with patch("tkinter.filedialog.askdirectory",
+                   return_value=str(self.workspace)):
+            app._bulk_import_folder()
+            self.root_win.update()
+            self.bulk_dialog.reset_mock()
+            app._bulk_import_folder()
+        self.root_win.update()
+        self.assertTrue(self.bulk_dialog.called,
+                        "the bulk category editor must open on every import")
+
+    def test_the_imported_projects_are_checked(self):
+        """After the import the imported cards are checked, so the bulk
+        editor works on them right away."""
+        app = self._app()
+        with patch("tkinter.filedialog.askdirectory",
+                   return_value=str(self.workspace)):
+            app._bulk_import_folder()
+        self.root_win.update()
+        self.assertEqual(app.mainbar.get_selected_count(), 2)
+        self.assertEqual(
+            sorted(p.name for p in app.mainbar.get_selected_projects()),
+            ["alpha", "beta"])
 
     def test_no_git_folders_reports_nothing_found(self):
         plain = self.workspace / "plain"
