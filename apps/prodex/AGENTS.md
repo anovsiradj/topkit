@@ -93,6 +93,7 @@ apps/prodex/
 │   │   ├── widgets/     # Reusable UI widgets - one widget per module
 │   │   │   ├── __init__.py
 │   │   │   ├── tooltip.py
+│   │   │   ├── debounce.py
 │   │   │   ├── search.py
 │   │   │   ├── labels.py
 │   │   │   ├── flow.py
@@ -112,7 +113,7 @@ apps/prodex/
 │   │       ├── __init__.py
 │   │       ├── style_host.py  # Bridge ttkbootstrap's assets onto our ttk.Style
 │   │       └── checkbox.py    # ttkbootstrap checkbox indicator recipe
-│   └── tests/           # Test suite (365 tests)
+│   └── tests/           # Test suite (368 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -164,6 +165,12 @@ apps/prodex/
   has to outlive the style object - a collected image leaves the indicator blank.
   ttk has no `element delete`, so every theme gets its own indicator element
   (`<style>.indicator.<theme>`) and the layout is pointed at it.
+- **Text inputs are debounced** - every text input reports through `Debouncer`
+  (`app/ui/widgets/debounce.py`): the pending callback is cancelled on every
+  keystroke and delivered once, `delay_ms` after the last one. The project search
+  (250ms) re-queries the database and rebuilds every card; the category key/value
+  entries (150ms) rebuild the suggestion popup. Never call a callback straight
+  from a `trace` / `<KeyRelease>` handler - it rebuilds the UI per keystroke.
 - **Bulk category edit** - `BulkCategoryDialog` embeds the same `CategoryInput` as the
   single-project form (so the key/value autocomplete is identical); each chip carries a
   checkbox and only the ticked categories are applied to every selected project.
@@ -217,6 +224,7 @@ apps/prodex/
    substring matching, so partial names work while typing. The query is
    **debounced** (`SearchEntry`, 250ms): the app re-queries the database and
    rebuilds every card on each change, so the search must not fire per keystroke.
+   The category suggestion popup is debounced the same way (150ms).
 5. **Category Filtering** - OR within key, AND across keys (e.g., `database:sqlite` AND `language:python`)
 6. **Recent Projects** - Track last opened
 7. **IDE Integration** - Open in Sublime Text / Sublime Merge / VS Code / Terminal
@@ -238,7 +246,7 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (365 tests)
+# Run tests (368 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color
