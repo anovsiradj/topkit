@@ -8,6 +8,10 @@ from typing import Callable, Optional
 from app.i18n import t
 from app.ui.theme import get_colors, get_icon, Spacing, Typography
 from app.ui.color import category_colors
+from app.ui.widgets.debounce import Debouncer
+
+# How long the key/value entry waits before it rebuilds the suggestion list
+SUGGESTION_DEBOUNCE_MS = 150
 
 
 class CategoryInput(ttk.Frame):
@@ -38,7 +42,8 @@ class CategoryInput(ttk.Frame):
         self._suggestions: list[str] = []
         self._active = -1
         self._hide_timer: Optional[str] = None
-        self._debounce_timer: Optional[str] = None
+        self._debounce = Debouncer(self, self._show_suggestions,
+                                   SUGGESTION_DEBOUNCE_MS)
         # the dialog can be closed while the hide timer is pending
         self.bind("<Destroy>", self._on_destroy)
 
@@ -83,35 +88,22 @@ class CategoryInput(ttk.Frame):
     # ==================== Suggestion list (datalist-like) ====================
 
     def _on_key_release(self, event):
-        # Debounce: cancel previous timer, only show suggestions after pause
+        # Debounce: cancel the previous timer, only show suggestions after
+        # the typing settles
         if event.keysym in ("Return", "Tab", "Escape", "Up", "Down"):
             return
-        if self._debounce_timer:
-            try:
-                self.after_cancel(self._debounce_timer)
-            except tk.TclError:
-                pass
-        self._debounce_timer = self.after(150, lambda: self._show_suggestions("key"))
+        self._debounce.schedule("key")
 
     def _on_value_release(self, event):
         if event.keysym in ("Return", "Tab", "Escape", "Up", "Down"):
             return
-        if self._debounce_timer:
-            try:
-                self.after_cancel(self._debounce_timer)
-            except tk.TclError:
-                pass
-        self._debounce_timer = self.after(150, lambda: self._show_suggestions("value"))
+        self._debounce.schedule("value")
 
     def _show_suggestions(self, mode: str):
         """Build the suggestion popup for the given entry (datalist-like)."""
+        # A direct call supersedes a pending debounced one
+        self._debounce.cancel()
         self._cancel_hide_timer()
-        if self._debounce_timer:
-            try:
-                self.after_cancel(self._debounce_timer)
-            except tk.TclError:
-                pass
-            self._debounce_timer = None
 
         if mode == "key":
             keys = self.get_keys()
@@ -198,12 +190,7 @@ class CategoryInput(ttk.Frame):
         self._suggestion_buttons = []
         self._suggestions = []
         self._active = -1
-        if self._debounce_timer:
-            try:
-                self.after_cancel(self._debounce_timer)
-            except tk.TclError:
-                pass
-            self._debounce_timer = None
+        self._debounce.cancel()
 
     def _on_focus_in(self, event):
         widget = event.widget
@@ -227,14 +214,9 @@ class CategoryInput(ttk.Frame):
             self._hide_timer = None
 
     def _on_destroy(self, event=None):
-        """Drop the pending hide timer - it would run after the window is gone."""
+        """Drop the pending timers - they would run after the window is gone."""
         self._cancel_hide_timer()
-        if self._debounce_timer:
-            try:
-                self.after_cancel(self._debounce_timer)
-            except tk.TclError:
-                pass
-            self._debounce_timer = None
+        self._debounce.cancel()
 
     def _on_key_return(self, event):
         if self._pick_active():

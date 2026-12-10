@@ -7,6 +7,7 @@ need one widget.
 """
 
 from app.ui.widgets.tooltip import ToolTip
+from app.ui.widgets.debounce import Debouncer
 from app.ui.widgets.search import SearchEntry
 from app.ui.widgets.labels import EllipsisLabel, WrapEllipsisLabel
 from app.ui.widgets.flow import FlowFrame
@@ -21,6 +22,7 @@ from app.ui.widgets.context_menu import ContextMenu
 
 __all__ = [
     "ToolTip",
+    "Debouncer",
     "SearchEntry",
     "EllipsisLabel",
     "WrapEllipsisLabel",

@@ -6,6 +6,7 @@ from tkinter import ttk
 from typing import Callable
 
 from app.ui.theme import get_colors
+from app.ui.widgets.debounce import Debouncer
 
 
 class SearchEntry(ttk.Entry):
@@ -24,10 +25,10 @@ class SearchEntry(ttk.Entry):
         self.placeholder = placeholder
         self.debounce_ms = debounce_ms
         self.var = tk.StringVar()
-        self._debounce_timer = None
 
         super().__init__(parent, textvariable=self.var, style="Search.TEntry", **kwargs)
 
+        self._debounce = Debouncer(self, self._emit_change, debounce_ms)
         self.var.trace_add("write", self._on_var_change)
         self.bind("<FocusIn>", self._on_focus_in)
         self.bind("<FocusOut>", self._on_focus_out)
@@ -60,26 +61,16 @@ class SearchEntry(ttk.Entry):
 
     def _schedule_change(self):
         """Debounce: cancel the pending report and wait for the pause."""
-        self._cancel_timer()
-        self._debounce_timer = self.after(self.debounce_ms, self._emit_change)
+        self._debounce.schedule()
 
     def _emit_change(self):
-        self._debounce_timer = None
         if self.on_change:
             # get_value() maps the placeholder back to an empty query
             self.on_change(self.get_value())
 
-    def _cancel_timer(self):
-        if self._debounce_timer:
-            try:
-                self.after_cancel(self._debounce_timer)
-            except tk.TclError:
-                pass
-            self._debounce_timer = None
-
     def _on_destroy(self, event=None):
         """Drop the pending timer - it would run after the widget is gone."""
-        self._cancel_timer()
+        self._debounce.cancel()
 
     def get_value(self) -> str:
         val = self.var.get()
