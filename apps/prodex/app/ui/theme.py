@@ -13,6 +13,7 @@ from tkinter import ttk
 from typing import Literal
 
 from config import CONFIG
+from app.vendors.ttkbootstrap import StyleHost, build_checkbutton_style
 
 
 # ==================== Current Theme State ====================
@@ -162,6 +163,23 @@ class Typography:
 
 # ==================== Theme Application ====================
 
+def _asset_hosts(root: tk.Tk) -> dict:
+    """The hosts that own the rendered checkbox images, per root.
+
+    The ttk elements reference the rendered images, so the host that owns
+    them has to outlive the style object: a garbage collected PhotoImage
+    leaves the indicator blank. The hosts live on the root (the elements
+    live in the root's interpreter too) and die with it. One host per theme
+    keeps the images of a theme stable - ttk has no ``element delete``, so
+    the indicator element of a theme is created once and then reused.
+    """
+    hosts = getattr(root, "_prodex_asset_hosts", None)
+    if hosts is None:
+        hosts = {}
+        root._prodex_asset_hosts = hosts
+    return hosts
+
+
 def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system") -> ttk.Style:
     """Configure ttk style with Prodex design system."""
     global _current_theme
@@ -272,6 +290,17 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
     )
 
     # Ghost buttons living on a card surface (must match the card background)
+    #
+    # The selection checkbox is drawn with ttkbootstrap's checkbox artwork
+    # (app/vendors/ttkbootstrap): clam's default indicator was a small grey
+    # square that made the card selection look unfinished.
+    hosts = _asset_hosts(root)
+    host = hosts.get(theme)
+    if host is None:
+        host = StyleHost(style)
+        hosts[theme] = host
+    else:
+        host.style = style
     for name, bg in (("Card", "bg_secondary"),
                      ("CardHover", "bg_tertiary"),
                      ("CardSelected", "bg_selected")):
@@ -283,14 +312,10 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
             background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])]
         )
         # The selection checkbox sits on the card surface too
-        style.configure(f"{name}.TCheckbutton",
-            background=colors[bg], foreground=colors["text_secondary"],
-            font=(family, fonts["body"]), borderwidth=0
-        )
-        style.map(f"{name}.TCheckbutton",
-            background=[("active", colors[bg])],
-            foreground=[("disabled", colors["text_muted"])]
-        )
+        build_checkbutton_style(host, f"{name}.TCheckbutton", tag=theme,
+            surface=colors[bg], accent=colors["accent"],
+            border=colors["text_muted"], on_accent=colors["text_inverse"],
+            font_family=family, font_size=fonts["body"])
     
     style.configure("Danger.TButton",
         background=colors["error"], foreground=colors["text_inverse"],

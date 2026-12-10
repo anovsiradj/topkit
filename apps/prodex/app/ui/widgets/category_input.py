@@ -292,7 +292,7 @@ class CategoryInput(ttk.Frame):
             # The checkbox is the selection indicator: unchecked = not applied.
             var = tk.BooleanVar(value=True)
             self._check_vars[cat] = var
-            ttk.Checkbutton(chip, variable=var,
+            ttk.Checkbutton(chip, variable=var, style="Card.TCheckbutton",
                             command=lambda: self._notify_change()).pack(
                 side=tk.LEFT, padx=(0, Spacing.xs))
 
