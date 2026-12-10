@@ -5,7 +5,7 @@ Prodex (Proyek Index) - Desktop application for project management with dynamic 
 
 ## Technology Stack
 - **Language**: Python 3.15+
-- **GUI Framework**: Tkinter (ttk for themed widgets)
+- **GUI Framework**: Tkinter (ttk for themed widgets) + ttkbootstrap (checkbox artwork)
 - **Database**: SQLite (stdlib sqlite3)
 - **Design System**: Apple HIG + Microsoft Fluent 2 principles
 
@@ -107,7 +107,12 @@ apps/prodex/
 │   │   ├── sidebar.py   # Search + view toggle + category badges
 │   │   ├── mainbar.py   # Project cards (list card-row / grid)
 │   │   └── windows.py   # Main ProdexApp window
-│   └── tests/           # Test suite (344 tests)
+│   ├── vendors/         # Glue this app adds to a third-party package
+│   │   └── ttkbootstrap/
+│   │       ├── __init__.py
+│   │       ├── style_host.py  # Bridge ttkbootstrap's assets onto our ttk.Style
+│   │       └── checkbox.py    # ttkbootstrap checkbox indicator recipe
+│   └── tests/           # Test suite (363 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -132,9 +137,14 @@ apps/prodex/
 ## Layout Rules
 
 - **Sidebar** (`app/ui/sidebar.py`) - view toggle (top, above search) → search box →
-  active filters → category badges → stats. No toolbar, no project content.
-  Category badges show only the **value** (the key is the group label) and wrap
+  **selected items** → active filters → category badges → stats. No toolbar, no project
+  content. Category badges show only the **value** (the key is the group label) and wrap
   onto multiple rows with `FlowFrame` - the sidebar is only 240px wide.
+- **Selected items section** - "Selected Items (N) [Clear]" sits between the search box
+  and "Active Filters". It is hidden while nothing is checked (same rule as the active
+  filters) and its Clear button empties the bulk selection. Both sections are rebuilt
+  (not emptied) when their content changes: Tk never shrinks a frame to the size of its
+  new content, so an emptied frame would leave a gap.
 - **Mainbar** (`app/ui/mainbar.py`) - project cards **only**. No view buttons, no
   content buttons, no heading. The scrollable frame (`Mainbar.canvas` window item) must
   follow the canvas width, otherwise cards collapse to their natural width.
@@ -143,7 +153,17 @@ apps/prodex/
   `Mainbar.selected_projects` holds the checked project ids, `Mainbar.focused_project`
   is the single card the menu / keyboard shortcuts act on. Clicking the card body only
   focuses it - the editor opens from the explicit open button (the double-click binding
-  was removed).
+  was removed). A checked card (and the focused card) wears the `CardSelected` look -
+  that is the checked indicator on the card itself.
+- **Checkbox artwork** - the card checkbox (and the category chip checkboxes of the bulk
+  editor) are drawn with **ttkbootstrap**'s indicator, not clam's default. The bridge
+  lives in `app/vendors/ttkbootstrap/` (the upstream package stays untouched):
+  `StyleHost` gives ttkbootstrap's asset/layout helpers the app's own `ttk.Style`
+  (ttkbootstrap's `Style` is a process-wide singleton bound to the default Tk root, so
+  it cannot be the app's style engine). The host owns the rendered `PhotoImage`s and
+  has to outlive the style object - a collected image leaves the indicator blank.
+  ttk has no `element delete`, so every theme gets its own indicator element
+  (`<style>.indicator.<theme>`) and the layout is pointed at it.
 - **Bulk category edit** - `BulkCategoryDialog` embeds the same `CategoryInput` as the
   single-project form (so the key/value autocomplete is identical); each chip carries a
   checkbox and only the ticked categories are applied to every selected project.
@@ -216,7 +236,7 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (344 tests)
+# Run tests (363 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color
