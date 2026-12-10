@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 import os
 import unittest
+import time
 import tkinter as tk
 from tkinter import ttk
 from unittest.mock import patch, MagicMock
@@ -63,18 +64,45 @@ class TestSearchEntry(unittest.TestCase):
         search.set_value("")
         self.assertEqual(search.get_value(), "")
 
-    def test_on_change_callback(self):
+    def test_on_change_is_debounced(self):
+        """The callback reports the last value of a burst, not every keystroke."""
         values = []
         def on_change(val):
             values.append(val)
-        
-        search = SearchEntry(self.root, placeholder="Search...", on_change=on_change)
+
+        search = SearchEntry(self.root, placeholder="Search...",
+                             on_change=on_change, debounce_ms=10)
         search._has_focus = True
         search.set_value("a")
         search.set_value("ab")
         search.set_value("abc")
-        
-        self.assertEqual(values, ["a", "ab", "abc"])
+
+        self.assertEqual(values, [], "the callback must not fire per keystroke")
+        time.sleep(0.05)
+        self.root.update()
+        self.assertEqual(values, ["abc"])
+
+    def test_on_change_waits_for_the_debounce_window(self):
+        values = []
+        search = SearchEntry(self.root, placeholder="Search...",
+                             on_change=values.append, debounce_ms=5000)
+        search._has_focus = True
+        search.set_value("abc")
+        self.root.update()
+        self.assertEqual(values, [])
+
+    def test_clearing_the_search_reports_an_empty_query(self):
+        """The placeholder is shown again when the box is emptied - that must
+        not be reported as the query."""
+        values = []
+        search = SearchEntry(self.root, placeholder="Search...",
+                             on_change=values.append, debounce_ms=10)
+        search._has_focus = True
+        search.set_value("abc")
+        search.set_value("")
+        time.sleep(0.05)
+        self.root.update()
+        self.assertEqual(values, [""])
 
 
 class TestCategoryInput(unittest.TestCase):
