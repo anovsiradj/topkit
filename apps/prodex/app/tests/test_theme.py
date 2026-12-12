@@ -6,6 +6,7 @@ import os
 import unittest
 import tkinter as tk
 from tkinter import ttk
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -111,6 +112,15 @@ class TestColors(unittest.TestCase):
         self.assertEqual(dark["bg_primary"], "#080a0c")
         self.assertEqual(dark["text_primary"], "#f1f2f3")
         self.assertEqual(dark["accent"], "#00a3ff")
+
+    def test_system_theme_uses_detect_system_theme(self):
+        """REGRESSION: Colors.get("system") spawned its own `defaults read`
+        subprocess instead of the cross-platform detect_system_theme()."""
+        import app.ui.theme as theme_mod
+        with patch.object(theme_mod, "detect_system_theme", return_value="dark"):
+            self.assertEqual(Colors.get("system")["bg_primary"], "#080a0c")
+        with patch.object(theme_mod, "detect_system_theme", return_value="light"):
+            self.assertEqual(Colors.get("system")["bg_primary"], "#ffffff")
 
 
 class TestThemeSetup(unittest.TestCase):

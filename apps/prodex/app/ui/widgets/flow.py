@@ -30,6 +30,8 @@ class FlowFrame(ttk.Frame):
         self._relayout()
 
     def _relayout(self, event=None):
+        # drop children that were destroyed directly (set_categories etc.)
+        self._items = [w for w in self._items if w.winfo_exists()]
         width = self.winfo_width()
         if width <= 1:
             return

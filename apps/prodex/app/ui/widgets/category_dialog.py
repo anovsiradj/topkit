@@ -8,6 +8,7 @@ from app.i18n import t
 from app.ui.theme import get_colors, Spacing, Typography
 from app.ui.color import category_colors
 from app.ui.widgets.dialog import BaseDialog
+from app.ui.widgets.flow import FlowFrame
 
 
 class CategoryDialog(BaseDialog):
@@ -34,7 +35,8 @@ class CategoryDialog(BaseDialog):
 
             ttk.Label(frame, text=f"{key}:", style="Title.TLabel", width=15).pack(side=tk.LEFT)
 
-            values_frame = ttk.Frame(frame)
+            # the badges wrap onto a new row instead of overflowing the dialog
+            values_frame = FlowFrame(frame)
             values_frame.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
             for value in values:
@@ -45,7 +47,7 @@ class CategoryDialog(BaseDialog):
                               background=bg,
                               font=(Typography.get_font_family(), Typography.get_sizes()["caption"], "bold"),
                               padding=(Spacing.sm, Spacing.xs))
-                lbl.pack(side=tk.LEFT, padx=Spacing.xs)
+                values_frame.add(lbl)
 
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)

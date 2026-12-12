@@ -47,6 +47,7 @@ TRANSLATIONS = {
         # Project menu
         "project_open_sublime_text": "Open in Sublime Text",
         "project_open_sublime_merge": "Open in Sublime Merge",
+        "project_open_terminal": "Open in Terminal",
         "project_pin": "Pin/Unpin",
         "project_archive": "Archive",
         "project_delete": "Delete",
@@ -189,6 +190,7 @@ Database: SQLite
         # Project menu
         "project_open_sublime_text": "Buka di Sublime Text",
         "project_open_sublime_merge": "Buka di Sublime Merge",
+        "project_open_terminal": "Buka di Terminal",
         "project_pin": "Sematkan/Lepas",
         "project_archive": "Arsipkan",
         "project_delete": "Hapus",

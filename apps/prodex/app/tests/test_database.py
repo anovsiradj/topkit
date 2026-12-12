@@ -130,6 +130,16 @@ class TestProjectOperations(unittest.TestCase):
             self.assertEqual(p.name, 'Updated')
             self.assertTrue(p.is_pinned)
 
+    def test_update_project_stamps_a_real_timestamp(self):
+        """REGRESSION: updated_at was bound as the literal string
+        'CURRENT_TIMESTAMP' instead of the SQL keyword."""
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = create_project('Test', tmpdir)
+            p = update_project(p.id, name='Updated')
+            self.assertNotEqual(p.updated_at, "CURRENT_TIMESTAMP")
+            datetime.strptime(p.updated_at, "%Y-%m-%d %H:%M:%S")
+
     def test_update_project_path(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             p = create_project('Test', tmpdir)

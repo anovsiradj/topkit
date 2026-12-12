@@ -24,8 +24,9 @@ class ProjectDialog(BaseDialog):
         # Name
         ttk.Label(self.main, text=t("dialog_name"), style="Title.TLabel").pack(anchor=tk.W)
         self.name_var = tk.StringVar(value=project.name if project else "")
-        ttk.Entry(self.main, textvariable=self.name_var, font=(Typography.get_font_family(), 13)).pack(
-            fill=tk.X, pady=(Spacing.xs, Spacing.md))
+        self.name_entry = ttk.Entry(self.main, textvariable=self.name_var,
+                                    font=(Typography.get_font_family(), 13))
+        self.name_entry.pack(fill=tk.X, pady=(Spacing.xs, Spacing.md))
 
         # Path
         ttk.Label(self.main, text=t("dialog_path"), style="Title.TLabel").pack(anchor=tk.W)
@@ -69,7 +70,7 @@ class ProjectDialog(BaseDialog):
         ttk.Button(btn_frame, text=t("dialog_save"), style="Accent.TButton", command=self._save).pack(side=tk.RIGHT, padx=Spacing.sm)
 
         # Focus name field
-        self.main.winfo_children()[1].focus_set()
+        self.name_entry.focus_set()
 
     def _on_cat_change(self, cats: list[str]):
         pass  # Categories stored in cat_input

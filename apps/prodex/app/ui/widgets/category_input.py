@@ -9,6 +9,7 @@ from app.i18n import t
 from app.ui.theme import get_colors, get_icon, Spacing, Typography
 from app.ui.color import category_colors
 from app.ui.widgets.debounce import Debouncer
+from app.ui.widgets.flow import FlowFrame
 
 # How long the key/value entry waits before it rebuilds the suggestion list
 SUGGESTION_DEBOUNCE_MS = 150
@@ -81,8 +82,8 @@ class CategoryInput(ttk.Frame):
         ttk.Button(row, text=get_icon("plus"), style="Ghost.TButton", width=3,
                    command=self._add_category).grid(row=0, column=2)
 
-        # Chips container
-        self.chips_frame = ttk.Frame(self)
+        # Chips container (wraps onto a new row when the dialog is narrow)
+        self.chips_frame = FlowFrame(self)
         self.chips_frame.pack(fill=tk.X, pady=(Spacing.xs, 0))
 
     # ==================== Suggestion list (datalist-like) ====================
@@ -139,9 +140,10 @@ class CategoryInput(ttk.Frame):
 
         frame = ttk.Frame(self.suggestion_window, style="Card.TFrame")
         frame.pack()
-        for item in self._suggestions:
+        for index, item in enumerate(self._suggestions):
+            # _pick takes the *index* - passing the label raised TypeError
             btn = ttk.Button(frame, text=item, style="Ghost.TButton",
-                             command=lambda v=item: self._pick(v))
+                             command=lambda i=index: self._pick(i))
             btn.pack(fill=tk.X, padx=Spacing.sm, pady=Spacing.xs)
             self._suggestion_buttons.append(btn)
         self._highlight()
@@ -200,8 +202,9 @@ class CategoryInput(ttk.Frame):
             self._show_suggestions("value")
 
     def _on_focus_out(self, event):
-        # Blur should destroy suggestions popup immediately
-        self._hide_suggestions()
+        # Blur hides the popup only after a short grace period: clicking a
+        # suggestion button moves the focus away from the entry first, so an
+        # immediate hide would make the click land on a destroyed button.
         self._cancel_hide_timer()
         self._hide_timer = self.after(200, self._hide_suggestions)
 
@@ -265,7 +268,7 @@ class CategoryInput(ttk.Frame):
     def _add_chip(self, cat: str):
         key, value = cat.split(':', 1)
         chip = ttk.Frame(self.chips_frame, style="Card.TFrame")
-        chip.pack(side=tk.LEFT, padx=Spacing.xs, pady=Spacing.xs)
+        self.chips_frame.add(chip)
 
         # Use color utility for consistent colors
         fg_color, bg_color = category_colors(key)

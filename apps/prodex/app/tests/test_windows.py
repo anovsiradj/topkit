@@ -15,6 +15,7 @@ from app.ui.windows import ProdexApp, main, shortcut_mod
 from app.ui.theme import setup_theme
 from app.ui.widgets import CategoryInput
 from app.db import Project, get_conn, create_project, add_category, get_project
+from app.i18n import set_language
 from app.tests import tolerant_grab
 
 
@@ -718,6 +719,20 @@ class TestEditProject(unittest.TestCase):
         self.assertEqual(get_project(self.project.id).path, self.project.path)
 
     @tolerant_grab
+    def test_duplicate_path_keeps_the_categories_untouched(self):
+        """REGRESSION: a failed rename still rewrote the categories."""
+        other = create_project('beta', '/tmp/test-edit/beta')
+        before = sorted(get_project(self.project.id).categories)
+
+        def mutate(dialog):
+            dialog.path_var.set(other.path)
+            dialog.cat_input.set_categories(['language:rust'])
+
+        shown = self._edit(mutate)
+        self.assertTrue(shown)
+        self.assertEqual(sorted(get_project(self.project.id).categories), before)
+
+    @tolerant_grab
     def test_cancel_changes_nothing(self):
         from app.ui.windows import ProdexApp
         app = ProdexApp(self.root)
@@ -794,6 +809,62 @@ class TestEditProject(unittest.TestCase):
             context_menu_module.ContextMenu.show = original_show
             for menu in posted:
                 menu.unpost()
+
+
+class TestOpenInTerminal(unittest.TestCase):
+    """Ctrl/Cmd+T - advertised in the shortcuts dialog, now bound and in the
+    Project menu."""
+
+    def setUp(self):
+        set_language("en")
+        self.root = tk.Tk()
+        self.root.withdraw()
+        setup_theme(self.root)
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+        self.app = ProdexApp(self.root)
+
+    def tearDown(self):
+        self.root.destroy()
+        set_language("en")
+
+    def test_ctrl_t_is_bound(self):
+        mod, _ = shortcut_mod()
+        bound = {seq.replace("-Key-", "-").lower() for seq in self.root.bind()}
+        self.assertIn(f"<{mod}-t>".lower(), bound)
+
+    def test_the_project_menu_advertises_it(self):
+        _, label = shortcut_mod()
+        menubar = self.root.nametowidget(self.root.cget("menu"))
+        found = []
+
+        def walk(menu):
+            for index in range(menu.index("end") + 1):
+                kind = menu.type(index)
+                if kind == "cascade":
+                    walk(menu.nametowidget(menu.entrycget(index, "menu")))
+                elif kind == "command":
+                    accelerator = str(menu.entrycget(index, "accelerator"))
+                    if accelerator:
+                        found.append((str(menu.entrycget(index, "label")), accelerator))
+
+        walk(menubar)
+        self.assertIn(("Open in Terminal", f"{label}+T"), found, str(found))
+
+    def test_ctrl_t_invokes_the_action(self):
+        self.root.deiconify()
+        self.root.geometry("600x400+40+40")
+        self.root.update()
+        self.root.focus_force()
+
+        called = []
+        self.app._open_in_terminal = lambda project=None: called.append(project)
+        mod, _ = shortcut_mod()
+        self.root.event_generate(f"<{mod}-t>")
+        self.root.update()
+        self.assertEqual(len(called), 1)
 
 
 if __name__ == '__main__':

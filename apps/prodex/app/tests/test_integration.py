@@ -86,6 +86,21 @@ class TestSideEffectIntegration(unittest.TestCase):
         self.assertEqual(len(app.projects), 1)
         self.assertEqual(app.projects[0].name, "beta")
 
+    def test_search_and_selection_survive_a_language_switch(self):
+        """REGRESSION: the UI rebuild dropped the search text in the box and
+        the checked cards."""
+        app = self._make_app()
+        app._on_search_change("alpha")
+        self.assertEqual(len(app.projects), 1)
+        app.mainbar._on_project_checked(app.projects[0], True)
+
+        app._set_language("id")  # full UI rebuild
+
+        self.assertEqual(app.sidebar.search_entry.get_value(), "alpha")
+        self.assertEqual(len(app.projects), 1, "the filtered list was lost on rebuild")
+        self.assertEqual(app.mainbar.get_selected_count(), 1)
+        self.assertEqual(app.sidebar.selected_count, 1)
+
     def test_full_state_sweep(self):
         """Final sweep: everything together, nothing stale."""
         app = self._make_app()

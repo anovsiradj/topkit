@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from app.ui.widgets import (
     SearchEntry, CategoryInput, CategoryChip, EmptyState,
     ProjectDialog, CategoryDialog, ContextMenu, ToolTip,
-    EllipsisLabel, WrapEllipsisLabel, Debouncer
+    EllipsisLabel, WrapEllipsisLabel, Debouncer, FlowFrame
 )
 from app.ui.color import lighten_color as _lighten_color
 from app.ui.theme import setup_theme
@@ -311,6 +311,50 @@ class TestCategoryInput(unittest.TestCase):
         self.assertEqual(cat._suggestion_mode, "value")
         self.root.update()
 
+    def test_clicking_a_suggestion_button_fills_the_entry(self):
+        """REGRESSION: the button command passed the suggestion *label* to
+        _pick(index), which raised TypeError ('<=' not supported between
+        instances of 'int' and 'str')."""
+        cat = CategoryInput(
+            self.root,
+            get_keys=lambda: ['language', 'framework'],
+            get_values=lambda k: []
+        )
+        cat.key_var.set("lang")
+        cat._show_suggestions("key")
+        self.root.update()
+
+        cat._suggestion_buttons[0].invoke()
+        self.assertEqual(cat.key_var.get(), "language")
+
+    def test_focus_out_gives_the_suggestion_click_a_grace_period(self):
+        """REGRESSION: blur hid the popup immediately, so the click on a
+        suggestion button never landed (the 200ms timer was dead code)."""
+        cat = CategoryInput(
+            self.root,
+            get_keys=lambda: ['language', 'framework'],
+            get_values=lambda k: []
+        )
+        cat._show_suggestions("key")
+        self.root.update()
+        self.assertIsNotNone(cat.suggestion_window)
+
+        cat._on_focus_out(type("E", (), {"widget": cat.key_entry})())
+        self.root.update()
+        self.assertIsNotNone(cat.suggestion_window,
+                             "the popup must survive the blur briefly")
+        time.sleep(0.3)
+        self.root.update()
+        self.assertIsNone(cat.suggestion_window)
+
+    def test_chips_wrap_in_a_flow_frame(self):
+        cat = self._make()
+        self.assertIsInstance(cat.chips_frame, FlowFrame)
+        cat.set_categories(['language:python', 'framework:django', 'database:sqlite'])
+        self.assertEqual(len(cat.chips_frame.winfo_children()), 3)
+        self.assertEqual(cat.get_categories(),
+                         ['language:python', 'framework:django', 'database:sqlite'])
+
     def test_escape_closes_suggestions(self):
         cat = CategoryInput(
             self.root,
@@ -529,6 +573,35 @@ class TestDialogs(unittest.TestCase):
             self.assertEqual(dialog.title(),
                              "Manage Categories" if lang == "en" else "Kelola Kategori")
         set_language("en")
+
+    @tolerant_grab
+    def test_category_dialog_values_wrap_in_a_flow_frame(self):
+        """REGRESSION: the value badges were packed side=LEFT and clipped."""
+        from app.ui.widgets import CategoryDialog
+        dialog = CategoryDialog(self.root, {"language": ["python", "js", "go"]})
+
+        flows = []
+
+        def collect(widget):
+            for child in widget.winfo_children():
+                if isinstance(child, FlowFrame):
+                    flows.append(child)
+                collect(child)
+
+        collect(dialog.main)
+        self.assertTrue(flows, "the value badges must live in a FlowFrame")
+        texts = sorted(str(c.cget("text")) for c in flows[0].winfo_children())
+        self.assertEqual(texts, ["go", "js", "python"])
+        dialog.ok()
+
+    @tolerant_grab
+    def test_project_dialog_focuses_the_name_entry(self):
+        """REGRESSION: the initial focus went to winfo_children()[1], a
+        fragile index into the dialog layout."""
+        from app.ui.widgets import ProjectDialog
+        dialog = ProjectDialog(self.root)
+        self.assertIsInstance(dialog.name_entry, ttk.Entry)
+        dialog.cancel()
 
     @tolerant_grab
     def test_category_dialog_chips_are_readable(self):
@@ -825,6 +898,18 @@ class TestToolTip(unittest.TestCase):
         tooltip = ToolTip(label, "Tooltip text")
         self.assertEqual(tooltip.text, "Tooltip text")
         self.assertEqual(tooltip.delay, 500)
+
+    def test_the_tip_uses_the_theme_font(self):
+        """REGRESSION: the tooltip hardcoded font=("system", 11)."""
+        from app.ui.theme import Typography
+        label = tk.Label(self.root, text="Test")
+        label.pack()
+        tip = ToolTip(label, "hint", delay=10 ** 9)
+        tip._show()
+        self.root.update()
+        font = str(tip.tip_window.winfo_children()[0].cget("font"))
+        self.assertTrue(font.startswith(Typography.get_font_family()), font)
+        tip._hide()
 
 
 if __name__ == '__main__':

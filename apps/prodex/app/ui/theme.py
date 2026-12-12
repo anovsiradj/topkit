@@ -101,18 +101,10 @@ class Colors:
     # Base semantic colors (auto-adapt to theme)
     @staticmethod
     def get(theme: Literal["light", "dark", "system"] = "system") -> dict:
-        import sys
         if theme == "system":
-            # Detect system theme on macOS/Windows
-            try:
-                import subprocess
-                result = subprocess.run(
-                    ["defaults", "read", "-g", "AppleInterfaceStyle"],
-                    capture_output=True, text=True
-                )
-                theme = "dark" if "Dark" in result.stdout else "light"
-            except Exception:
-                theme = "light"
+            # one cross-platform detector (macOS/Windows/Linux), not a
+            # per-call `defaults read` subprocess here
+            theme = detect_system_theme()
 
         if theme == "dark":
             return dict(Colors._DARK)

@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import subprocess
 import os
+import shutil
 import sqlite3
 from pathlib import Path
 from typing import Optional
@@ -210,6 +211,8 @@ class ProdexApp:
                              command=self._open_in_sublime_text)
         proj_menu.add_command(label=t("project_open_sublime_merge"),
                              command=self._open_in_sublime_merge)
+        proj_menu.add_command(label=t("project_open_terminal"), accelerator=f"{mod}+T",
+                             command=self._open_in_terminal)
         proj_menu.add_separator()
         proj_menu.add_command(label=t("project_pin"), accelerator=f"{mod}+P", command=self._toggle_pin)
         proj_menu.add_command(label=t("project_archive"), accelerator=f"{mod}+Delete",
@@ -293,6 +296,7 @@ class ProdexApp:
         self.root.bind(f"<{mod}-n>", lambda e: self._run(self._import_folder))
         self.root.bind(f"<{mod}-f>", lambda e: self._run(self._focus_search))
         self.root.bind(f"<{mod}-o>", lambda e: self._run(self._open_in_sublime_text))
+        self.root.bind(f"<{mod}-t>", lambda e: self._run(self._open_in_terminal))
         self.root.bind(f"<{mod}-p>", lambda e: self._run(self._toggle_pin))
         self.root.bind(f"<{mod}-Shift-F>", lambda e: self._run(self._clear_filters))
         self.root.bind(f"<{mod}-backslash>", lambda e: self._run(self._toggle_sidebar))
@@ -565,6 +569,12 @@ class ProdexApp:
                 print(t("msg_failed_import", folder=folder, error=e))
         self._refresh_all()
 
+        # Batch summary (added / already known)
+        messagebox.showinfo(
+            t("app_title"),
+            t("msg_bulk_import_done", total=len(folders), folder=root_dir,
+              added=added, skipped=skipped))
+
         # After bulk import, auto-select the imported projects and open the
         # bulk category editor - also when every folder was already known.
         if imported_projects:
@@ -653,6 +663,39 @@ class ProdexApp:
         else:
             messagebox.showinfo(t("app_title"), t("msg_sublime_not_found"))
     
+    def _open_in_terminal(self, project: Project = None):
+        """Open the project folder in a terminal (advertised as Ctrl/Cmd+T)."""
+        project = project or self.selected_project
+        if not project:
+            return
+
+        record_open(project.id)
+
+        import platform
+        system = platform.system()
+        try:
+            if system == "Darwin":
+                subprocess.Popen(["open", "-a", "Terminal", project.path])
+                return
+            if system == "Windows":
+                subprocess.Popen(["cmd", "/c", "start", "cmd", "/k",
+                                  f"cd /d {project.path}"])
+                return
+            # Linux: the first terminal emulator found opens in the cwd
+            for term in ("x-terminal-emulator", "gnome-terminal", "konsole",
+                         "xfce4-terminal", "xterm", "alacritty", "kitty"):
+                exe = shutil.which(term)
+                if exe:
+                    subprocess.Popen([exe], cwd=project.path)
+                    return
+        except Exception as e:
+            messagebox.showerror(t("app_title"),
+                                 t("msg_error_open_terminal", error=e))
+            return
+        messagebox.showerror(t("app_title"),
+                             t("msg_error_open_terminal",
+                               error="no terminal emulator found"))
+
     def _find_sublime_text(self) -> Optional[str]:
         import platform
         system = platform.system()
@@ -709,14 +752,28 @@ class ProdexApp:
         self._rebuild_ui()
     
     def _rebuild_ui(self):
-        """Rebuild entire UI with new language."""
+        """Rebuild entire UI with new language - search, filters, the focused
+        project and the checked cards survive the rebuild."""
+        selected_ids = set(self.mainbar.selected_projects)
+        focused = self.mainbar.focused_project
+
         for widget in self.root.winfo_children():
             widget.destroy()
-        
+
         self._build_menu()
         self._build_layout()
         self._bind_shortcuts()
+
+        # restore the state the old widgets held
+        self.mainbar.selected_projects = selected_ids
         self._refresh_all()
+        if self.search_query:
+            self.sidebar.search_entry.set_value(self.search_query)
+        if focused is not None:
+            match = next((p for p in self.mainbar.projects if p.id == focused.id), None)
+            if match:
+                self.mainbar.focus_project(match)
+        self._on_selection_change(self.mainbar.get_selected_projects())
     
     def _show_preferences(self):
         messagebox.showinfo(t("file_preferences"), t("msg_preferences_soon"))
@@ -787,9 +844,11 @@ class ProdexApp:
                     description=dialog.result["description"],
                 )
             except sqlite3.IntegrityError:
-                # UNIQUE constraint on projects.path
+                # UNIQUE constraint on projects.path - the rename failed, so
+                # the categories must not be rewritten either
                 messagebox.showerror(t("app_title"),
                                      t("msg_error_duplicate_path"))
+                return
             update_project_categories(project.id, dialog.result["categories"])
             self._refresh_all()
 

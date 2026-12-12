@@ -205,6 +205,21 @@ class TestBulkImport(unittest.TestCase):
             sorted(p.name for p in app.mainbar.get_selected_projects()),
             ["alpha", "beta"])
 
+    def test_import_shows_the_batch_summary(self):
+        """REGRESSION: the msg_bulk_import_done summary was never shown."""
+        set_language("en")
+        app = self._app()
+        with patch("tkinter.filedialog.askdirectory",
+                   return_value=str(self.workspace)):
+            app._bulk_import_folder()
+        self.root_win.update()
+        self.assertTrue(self.info.called)
+        message = self.info.call_args[0][1]
+        self.assertEqual(message, t("msg_bulk_import_done", total=2,
+                                     folder=str(self.workspace),
+                                     added=2, skipped=0))
+        set_language("en")
+
     def test_no_git_folders_reports_nothing_found(self):
         plain = self.workspace / "plain"
         plain.mkdir()

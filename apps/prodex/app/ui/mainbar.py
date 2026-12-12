@@ -19,6 +19,7 @@ from app.i18n import t
 from app.ui.theme import get_colors, get_icon, Spacing, Typography
 from app.ui.widgets import (CategoryChip, EllipsisLabel, FlowFrame,
                              ToolTip, WrapEllipsisLabel)
+from app.ui.widgets import EmptyState as _SharedEmptyState
 
 
 # ==================== Card Component ====================
@@ -622,22 +623,11 @@ class Mainbar:
 
 # ==================== Empty State ====================
 
-class EmptyState(ttk.Frame):
-    """Empty state when no projects."""
+class EmptyState(_SharedEmptyState):
+    """The mainbar's empty state - the shared widget with the default
+    "no projects" content (kept importable from ``app.ui.mainbar``)."""
 
     def __init__(self, parent, **kwargs):
-        super().__init__(parent, **kwargs)
-
-        container = ttk.Frame(self)
-        container.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
-
-        ttk.Label(container, text=get_icon("folder"),
-                font=(Typography.get_font_family(), 48),
-                foreground=get_colors()["text_muted"]).pack(pady=Spacing.lg)
-
-        ttk.Label(container, text=t("content_no_projects"),
-                style="Title.TLabel").pack()
-
-        ttk.Label(container, text=t("content_no_projects_msg"),
-                style="Secondary.TLabel",
-                wraplength=300, justify=tk.CENTER).pack(pady=Spacing.md)
+        super().__init__(parent, icon="folder",
+                         title=t("content_no_projects"),
+                         message=t("content_no_projects_msg"), **kwargs)

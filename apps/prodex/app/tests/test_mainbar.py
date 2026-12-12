@@ -341,6 +341,11 @@ class TestEmptyState(unittest.TestCase):
         empty = EmptyState(self.root)
         self.assertIsInstance(empty, ttk.Frame)
 
+    def test_empty_state_is_the_shared_widget(self):
+        """REGRESSION: mainbar used to duplicate the EmptyState widget."""
+        from app.ui.widgets import EmptyState as WidgetsEmptyState
+        self.assertTrue(issubclass(EmptyState, WidgetsEmptyState))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -312,11 +312,15 @@ def update_project(project_id: int, **kwargs) -> Project:
         from pathlib import Path
         updates["path"] = str(Path(updates["path"]).resolve())
     if updates:
-        updates["updated_at"] = "CURRENT_TIMESTAMP"
+        # updated_at is the SQL keyword CURRENT_TIMESTAMP, not a bound value -
+        # binding the string would store the literal text 'CURRENT_TIMESTAMP'
         set_clause = ", ".join(f"{k} = ?" for k in updates)
         params = tuple(updates.values()) + (project_id,)
         with tx() as conn:
-            conn.execute(f"UPDATE projects SET {set_clause} WHERE id = ?", params)
+            conn.execute(
+                f"UPDATE projects SET {set_clause}, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                params
+            )
     return get_project(project_id)
 
 
