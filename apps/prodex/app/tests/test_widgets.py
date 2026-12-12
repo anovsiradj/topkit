@@ -82,6 +82,37 @@ class TestSearchEntry(unittest.TestCase):
         self.root.update()
         self.assertEqual(values, ["abc"])
 
+    def test_a_programmatic_value_is_reported_without_the_focus(self):
+        """The click-outside blur makes the unfocused state the normal one -
+        a programmatic change still has to reach the app."""
+        values = []
+        search = SearchEntry(self.root, placeholder="Search...",
+                             on_change=values.append, debounce_ms=10)
+        search.set_value("abc")
+        time.sleep(0.05)
+        self.root.update()
+        self.assertEqual(values, ["abc"])
+
+    def test_the_placeholder_is_not_reported(self):
+        values = []
+        search = SearchEntry(self.root, placeholder="Search...",
+                             on_change=values.append, debounce_ms=10)
+        time.sleep(0.05)
+        self.root.update()
+        self.assertEqual(values, [])
+
+    def test_the_placeholder_is_not_reported_when_the_focus_leaves(self):
+        """Focusing and leaving the empty entry shows the placeholder again -
+        that is not a change of the query."""
+        values = []
+        search = SearchEntry(self.root, placeholder="Search...",
+                             on_change=values.append, debounce_ms=10)
+        search._on_focus_in(None)
+        search._on_focus_out(None)
+        time.sleep(0.05)
+        self.root.update()
+        self.assertEqual(values, [])
+
     def test_on_change_waits_for_the_debounce_window(self):
         values = []
         search = SearchEntry(self.root, placeholder="Search...",
@@ -579,7 +610,7 @@ class TestBulkCategoryDialog(unittest.TestCase):
         dialog.cancel()
 
     @tolerant_grab
-    def test_the_existing_categories_are_checked(self):
+    def test_the_shared_categories_are_checked(self):
         from app.ui.widgets import BulkCategoryDialog
 
         dialog = BulkCategoryDialog(self.root,

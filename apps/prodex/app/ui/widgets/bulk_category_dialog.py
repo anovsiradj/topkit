@@ -3,7 +3,11 @@
 It reuses :class:`CategoryInput` so the key/value entry has the exact same
 autocomplete behaviour as the single-project editor (datalist-like suggestions
 with keyboard navigation). The chips carry a checkbox: a checked category is
-applied to every selected project, an unchecked one is removed from them.
+applied to every selected project, an unchecked shared one is removed from
+them.
+
+Only the categories shared by *every* selected project are listed - the ones a
+single project has on its own are not shown and never touched.
 """
 
 from __future__ import annotations
@@ -19,12 +23,12 @@ from app.ui.widgets.category_input import CategoryInput
 class BulkCategoryDialog(BaseDialog):
     """Bulk edit categories for multiple projects."""
 
-    def __init__(self, parent, existing_categories: list[str], all_keys: list[str],
+    def __init__(self, parent, common_categories: list[str], all_keys: list[str],
                  all_values: dict, count: int = 0):
         super().__init__(parent, t("project_bulk_edit_categories", count=count),
                          width=500, height=460)
 
-        self.existing_categories = set(existing_categories)
+        self.common_categories = set(common_categories)
         self.all_keys = all_keys
         self.all_values = all_values
         self.result = None
@@ -43,9 +47,9 @@ class BulkCategoryDialog(BaseDialog):
         )
         self.cat_input.pack(fill=tk.X, pady=(0, Spacing.md))
 
-        # Existing categories of the selected projects start checked
-        if self.existing_categories:
-            self.cat_input.set_categories(sorted(self.existing_categories))
+        # The categories shared by all selected projects start checked
+        if self.common_categories:
+            self.cat_input.set_categories(sorted(self.common_categories))
 
         # Buttons
         btn_frame = ttk.Frame(self.main)

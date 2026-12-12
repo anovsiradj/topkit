@@ -540,7 +540,13 @@ class Mainbar:
         y_root = getattr(event, "y_root", None)
         if not x_root or not y_root:
             x_root, y_root = self.canvas.winfo_pointerxy()
-        node = self.canvas.winfo_containing(x_root, y_root)
+        try:
+            node = self.canvas.winfo_containing(x_root, y_root)
+        except (KeyError, tk.TclError):
+            # The pointer is over a native widget (a menu) that has no Python
+            # wrapper, so tkinter cannot resolve its path. It is not the
+            # mainbar - the wheel event is simply ignored there.
+            return False
         while node is not None:
             if node in (self.canvas, self.scrollbar, self.inner,
                         self.list_container):

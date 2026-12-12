@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from app.db import (
     get_conn, create_project, update_project, delete_project, get_project, search_pattern,
-    update_project_categories, add_category, remove_category,
+    update_project_categories, add_category, remove_category, apply_bulk_categories,
     record_open, get_recent_projects,
     get_stats, get_all_categories, get_category_keys, get_category_values,
     get_projects,
@@ -220,21 +220,87 @@ class TestCategoryOperations(unittest.TestCase):
             p = create_project('Test', tmpdir)
             add_category(p.id, 'language', 'python')
             add_category(p.id, 'framework', 'django')
-            
+
             # Verify categories exist
             count_before = get_conn().execute(
                 "SELECT COUNT(*) FROM categories WHERE project_id = ?", (p.id,)
             ).fetchone()[0]
             self.assertEqual(count_before, 2)
-            
+
             # Delete project
             delete_project(p.id, hard=True)
-            
+
             # Categories should be gone
             count_after = get_conn().execute(
                 "SELECT COUNT(*) FROM categories WHERE project_id = ?", (p.id,)
             ).fetchone()[0]
             self.assertEqual(count_after, 0)
+
+
+class TestBulkCategories(unittest.TestCase):
+    """The bulk category edit: add and remove, never replace."""
+
+    def setUp(self):
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.alpha = create_project('alpha', f"{self.tmp.name}/alpha")
+        self.beta = create_project('beta', f"{self.tmp.name}/beta")
+        add_category(self.alpha.id, 'language', 'python')
+        add_category(self.alpha.id, 'framework', 'django')
+        add_category(self.beta.id, 'language', 'python')
+        add_category(self.beta.id, 'language', 'rust')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _categories(self, project_id):
+        return set(get_project(project_id).categories)
+
+    def test_added_categories_land_on_every_project(self):
+        apply_bulk_categories([self.alpha.id, self.beta.id],
+                              ['database:sqlite'], [])
+        self.assertIn('database:sqlite', self._categories(self.alpha.id))
+        self.assertIn('database:sqlite', self._categories(self.beta.id))
+
+    def test_removed_categories_leave_every_project(self):
+        apply_bulk_categories([self.alpha.id, self.beta.id],
+                              [], ['language:python'])
+        self.assertNotIn('language:python', self._categories(self.alpha.id))
+        self.assertNotIn('language:python', self._categories(self.beta.id))
+
+    def test_the_own_categories_of_a_project_are_kept(self):
+        apply_bulk_categories([self.alpha.id, self.beta.id],
+                              ['database:sqlite'], ['language:python'])
+        self.assertEqual(self._categories(self.alpha.id),
+                         {'framework:django', 'database:sqlite'})
+        self.assertEqual(self._categories(self.beta.id),
+                         {'language:rust', 'database:sqlite'})
+
+    def test_an_existing_category_is_not_duplicated(self):
+        apply_bulk_categories([self.alpha.id, self.beta.id],
+                              ['language:python'], [])
+        rows = get_conn().execute(
+            "SELECT COUNT(*) FROM categories WHERE project_id = ? AND key = ? AND value = ?",
+            (self.alpha.id, 'language', 'python')
+        ).fetchone()[0]
+        self.assertEqual(rows, 1)
+
+    def test_a_malformed_category_is_skipped(self):
+        apply_bulk_categories([self.alpha.id], ['no-colon'], ['also-bad'])
+        self.assertEqual(self._categories(self.alpha.id),
+                         {'language:python', 'framework:django'})
+
+    def test_the_edit_is_one_transaction(self):
+        """A failure rolls the whole bulk edit back - no half-applied edit."""
+        # the second project does not exist -> the foreign key fails
+        with self.assertRaises(sqlite3.IntegrityError):
+            apply_bulk_categories([self.alpha.id, 999999],
+                                  ['database:sqlite'], [])
+        self.assertNotIn('database:sqlite', self._categories(self.alpha.id))
+        self.assertNotIn('database:sqlite', self._categories(self.beta.id))
 
 
 class TestCategoryQueries(unittest.TestCase):

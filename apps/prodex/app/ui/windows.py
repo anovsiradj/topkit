@@ -14,7 +14,7 @@ from app.db import (
     get_all_categories, get_category_keys, get_category_values,
     get_projects, get_project_by_path,
     create_project, update_project, delete_project, record_open,
-    update_project_categories,
+    update_project_categories, apply_bulk_categories,
     get_stats, get_language_setting, set_language_setting,
     get_setting, set_setting, Project
 )
@@ -29,6 +29,11 @@ from app.ui.widgets import (
 
 # Grid column options offered in View > Grid
 GRID_COLUMN_OPTIONS = (3, 4, 6, 8)
+
+# Widgets that must never take the focus away from the search entry:
+# a native menu (the menubar, a context menu) and the scrollbars - clicking
+# them is not a "click somewhere else".
+CLICK_IGNORE_CLASSES = ("Menu", "TScrollbar", "Scrollbar")
 
 
 def shortcut_mod() -> tuple[str, str]:
@@ -101,6 +106,7 @@ class ProdexApp:
         self._build_menu()
         self._build_layout()
         self._bind_shortcuts()
+        self._bind_click_outside()
         
         # Load data
         self._refresh_all()
@@ -299,6 +305,44 @@ class ProdexApp:
         self.root.bind("<Down>", lambda e: self._run(lambda: self._navigate_projects(1)))
         self.root.bind("<Return>", lambda e: self._run(self._activate_selected))
     
+    def _bind_click_outside(self):
+        """Blur the search entry when the click lands outside of it.
+
+        Tk only moves the keyboard focus when the clicked widget can take
+        it - a click on a label, a frame or the canvas leaves the focus in
+        the entry, so typing still goes into the search box. The web
+        behaviour is to blur it.
+        """
+        self.root.bind_all("<Button-1>", self._on_click_outside, add="+")
+
+    def _on_click_outside(self, event):
+        """Move the focus away from the search entry (web-style blur).
+
+        Only the search box is handled: the dialogs already keep their
+        focus (Tk does not move it either), and a global blur would take
+        the focus out of their inputs.
+        """
+        widget = event.widget
+        if not isinstance(widget, tk.Widget):
+            return
+        try:
+            if widget.winfo_class() in CLICK_IGNORE_CLASSES:
+                return
+            entry = self.sidebar.search_entry
+            focused = self.root.focus_get()
+            if focused is not entry:
+                # Nothing to blur - and a widget that already took the focus
+                # (a button) does not need our help.
+                return
+            if widget is entry or str(widget).startswith(str(entry)):
+                return
+            # The clicked widget takes the focus, the search entry gets its
+            # <FocusOut> and blurs.
+            widget.focus_set()
+        except tk.TclError:
+            # The widget vanished between the click and this callback.
+            pass
+
     @staticmethod
     def _run(action):
         """Run a shortcut action and swallow the key event."""
@@ -350,6 +394,10 @@ class ProdexApp:
     # ==================== Event Handlers ====================
     
     def _on_search_change(self, query: str):
+        if query == self.search_query:
+            # the same query - the cards are already filtered that way, so
+            # there is no need to rebuild them
+            return
         self.search_query = query
         self._refresh_projects()
     
@@ -746,25 +794,33 @@ class ProdexApp:
             self._refresh_all()
 
     def _bulk_edit_categories(self, projects: list[Project]):
-        """Bulk edit categories for multiple selected projects."""
+        """Bulk edit categories for multiple selected projects.
+
+        The dialog lists the categories every selected project has in
+        common. The checked ones are added to all of them, the unchecked
+        shared ones are removed from all of them - the categories a project
+        already has on its own are never touched.
+        """
         all_keys = get_category_keys()
         all_values = {}
         for key in all_keys:
             all_values[key] = get_category_values(key)
 
-        # Collect existing categories from all selected projects
-        all_categories = set()
-        for p in projects:
-            all_categories.update(p.categories)
+        # The categories shared by every selected project.
+        common = set.intersection(*(set(p.categories) for p in projects)) if projects else set()
 
-        dialog = BulkCategoryDialog(self.root, list(all_categories), all_keys,
+        dialog = BulkCategoryDialog(self.root, sorted(common), all_keys,
                                      all_values, count=len(projects))
         self.root.wait_window(dialog)
-        if dialog.result is not None:
-            # Apply the checked categories to all projects
-            for p in projects:
-                update_project_categories(p.id, dialog.result)
-            self._refresh_all()
+        if dialog.result is None:
+            return
+        checked = set(dialog.result)
+        # A shared category that is not checked anymore is removed everywhere,
+        # a checked one is applied to every project.
+        to_remove = common - checked
+        apply_bulk_categories([p.id for p in projects],
+                              sorted(checked), sorted(to_remove))
+        self._refresh_all()
 
     def _bulk_toggle_pin(self, projects: list[Project]):
         for p in projects:

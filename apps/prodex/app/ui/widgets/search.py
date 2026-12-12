@@ -16,6 +16,11 @@ class SearchEntry(ttk.Entry):
     rebuilds every card on each change, so reporting every keystroke makes
     typing lag on a long project list. Only the last value of a burst is
     reported.
+
+    Every real value change is reported - a programmatic ``set_value()`` too,
+    even when the entry does not have the focus (the click-outside blur makes
+    the unfocused state the normal one). The placeholder itself is not a
+    query and is never reported.
     """
 
     def __init__(self, parent, placeholder: str = "Search projects...",
@@ -25,6 +30,9 @@ class SearchEntry(ttk.Entry):
         self.placeholder = placeholder
         self.debounce_ms = debounce_ms
         self.var = tk.StringVar()
+        # set while the placeholder is put in or taken out - that is not a
+        # change of the query
+        self._suppress = False
 
         super().__init__(parent, textvariable=self.var, style="Search.TEntry", **kwargs)
 
@@ -37,27 +45,38 @@ class SearchEntry(ttk.Entry):
         self._has_focus = False
         self._show_placeholder()
 
+    def _set_value(self, value: str):
+        """Set the value without reporting it (placeholder handling)."""
+        self._suppress = True
+        try:
+            self.var.set(value)
+        finally:
+            self._suppress = False
+
     def _show_placeholder(self):
         if not self.var.get() and not self._has_focus:
             colors = get_colors()
             self.configure(foreground=colors["text_muted"])
-            self.delete(0, tk.END)
-            self.insert(0, self.placeholder)
+            self._set_value(self.placeholder)
 
     def _on_focus_in(self, event):
         self._has_focus = True
         if self.var.get() == self.placeholder:
             colors = get_colors()
             self.configure(foreground=colors["text_primary"])
-            self.delete(0, tk.END)
+            self._set_value("")
 
     def _on_focus_out(self, event):
         self._has_focus = False
         self._show_placeholder()
 
     def _on_var_change(self, *args):
-        if self._has_focus and self.var.get() != self.placeholder:
-            self._schedule_change()
+        if self._suppress:
+            return
+        if self.var.get() == self.placeholder:
+            # the placeholder is not a query
+            return
+        self._schedule_change()
 
     def _schedule_change(self):
         """Debounce: cancel the pending report and wait for the pause."""
@@ -77,6 +96,7 @@ class SearchEntry(ttk.Entry):
         return "" if val == self.placeholder else val
 
     def set_value(self, value: str):
+        """Set the query - it is reported like a typed value."""
         self.var.set(value)
         if not value:
             self._show_placeholder()

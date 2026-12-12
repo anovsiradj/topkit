@@ -113,7 +113,7 @@ apps/prodex/
 │   │       ├── __init__.py
 │   │       ├── style_host.py  # Bridge ttkbootstrap's assets onto our ttk.Style
 │   │       └── checkbox.py    # ttkbootstrap checkbox indicator recipe
-│   └── tests/           # Test suite (368 tests)
+│   └── tests/           # Test suite (395 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -171,9 +171,30 @@ apps/prodex/
   (250ms) re-queries the database and rebuilds every card; the category key/value
   entries (150ms) rebuild the suggestion popup. Never call a callback straight
   from a `trace` / `<KeyRelease>` handler - it rebuilds the UI per keystroke.
+  `SearchEntry` reports every **real** value change - a programmatic
+  `set_value()` too, even when the entry does not have the focus (the
+  click-outside blur makes the unfocused state the normal one). The placeholder
+  is not a query and is never reported (it is set with the suppression flag).
+  `ProdexApp._on_search_change` ignores a query that did not change, so a
+  report never rebuilds the cards twice.
+- **Click outside blurs the search box** - Tk only moves the keyboard focus when
+  the clicked widget can take it, so a click on a label, a card or the canvas
+  leaves the focus in the search entry. `ProdexApp._on_click_outside` (a
+  `bind_all("<Button-1>")` on the root, `add="+"`) moves the focus to the clicked
+  widget - web-style. Only the **search entry** is blurred: the dialogs already
+  keep their focus, and a global blur would take the focus out of their inputs.
+  Native menus and scrollbars are ignored (`CLICK_IGNORE_CLASSES`): clicking them
+  is not a "click somewhere else".
 - **Bulk category edit** - `BulkCategoryDialog` embeds the same `CategoryInput` as the
   single-project form (so the key/value autocomplete is identical); each chip carries a
   checkbox and only the ticked categories are applied to every selected project.
+  The dialog lists **only the categories shared by every selected project** (the
+  intersection): the ticked ones are **added** to every project, the ones that are
+  unticked are **removed** from every project. The categories a single project has
+  on its own are never shown and never overridden - the bulk edit never replaces a
+  project's category set wholesale. The write is one transaction
+  (`apply_bulk_categories` in `app/db/__init__.py`), so a failure cannot leave a
+  half-applied edit.
 - **View state** lives in `ProdexApp` (`view_mode`, `grid_columns`) and is persisted in
   the `settings` table, so it survives UI rebuilds (language switch) and restarts.
 - Menu radio groups (theme / language / view mode / grid columns) must share a
@@ -246,7 +267,7 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (368 tests)
+# Run tests (395 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color

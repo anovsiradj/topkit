@@ -428,6 +428,39 @@ def remove_category(project_id: int, key: str, value: str) -> bool:
         return cur.rowcount > 0
 
 
+def apply_bulk_categories(project_ids: list[int], add: list[str],
+                          remove: list[str]) -> None:
+    """Apply a bulk category edit to several projects in one transaction.
+
+    The categories in *add* are added to every project, the ones in *remove*
+    are removed from every project. The other categories of a project are not
+    touched - the bulk edit never replaces a project's category set.
+    """
+    def split(cat: str) -> Optional[tuple[str, str]]:
+        if ':' not in cat:
+            return None
+        key, value = cat.split(':', 1)
+        return key, value
+
+    with tx() as conn:
+        for project_id in project_ids:
+            for cat in remove:
+                pair = split(cat)
+                if pair:
+                    conn.execute(
+                        "DELETE FROM categories WHERE project_id = ? AND key = ? AND value = ?",
+                        (project_id, pair[0], pair[1])
+                    )
+            for cat in add:
+                pair = split(cat)
+                if pair:
+                    # IGNORE: the category is already there
+                    conn.execute(
+                        "INSERT OR IGNORE INTO categories (project_id, key, value) VALUES (?, ?, ?)",
+                        (project_id, pair[0], pair[1])
+                    )
+
+
 # ==================== Stats ====================
 
 def get_stats() -> dict:

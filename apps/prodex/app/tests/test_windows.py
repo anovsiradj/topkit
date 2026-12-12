@@ -3,8 +3,10 @@
 from __future__ import annotations
 import sys
 import os
+import time
 import unittest
 import tkinter as tk
+from tkinter import ttk
 from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -14,7 +16,6 @@ from app.ui.theme import setup_theme
 from app.ui.widgets import CategoryInput
 from app.db import Project, get_conn, create_project, add_category, get_project
 from app.tests import tolerant_grab
-from unittest.mock import MagicMock, patch
 
 
 class TestProdexApp(unittest.TestCase):
@@ -236,6 +237,174 @@ class TestBulkSelection(unittest.TestCase):
         self.assertIsNone(self.app.sidebar.selection_frame)
 
 
+class TestBulkCategoryEdit(unittest.TestCase):
+    """The bulk category editor.
+
+    The dialog lists the categories shared by every selected project. The
+    checked ones are added to all of them, the unchecked shared ones are
+    removed - the categories a single project has are never overridden.
+    """
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        setup_theme(self.root)
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+        self.app = ProdexApp(self.root)
+        self.alpha = create_project("alpha", "/tmp/prodex-bulk/alpha")
+        self.beta = create_project("beta", "/tmp/prodex-bulk/beta")
+        add_category(self.alpha.id, "language", "python")
+        add_category(self.alpha.id, "framework", "django")
+        add_category(self.beta.id, "language", "python")
+        add_category(self.beta.id, "language", "rust")
+        self.app._refresh_all()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _edit(self, result):
+        """Run the bulk edit with a mocked dialog that returns *result*."""
+        projects = [get_project(self.alpha.id), get_project(self.beta.id)]
+        with patch("app.ui.windows.BulkCategoryDialog") as dialog:
+            dialog.return_value.result = result
+            self.app.root.wait_window = lambda w: None
+            self.app._bulk_edit_categories(projects)
+        return dialog
+
+    def _categories(self, project_id):
+        return sorted(get_project(project_id).categories)
+
+    def test_only_the_shared_categories_are_listed(self):
+        dialog = self._edit(["language:python"])
+        listed = dialog.call_args.args[1]
+        self.assertEqual(listed, ["language:python"])
+
+    def test_checked_categories_are_added_to_every_project(self):
+        self._edit(["language:python", "framework:django"])
+        self.assertEqual(self._categories(self.alpha.id),
+                         ["framework:django", "language:python"])
+        self.assertEqual(self._categories(self.beta.id),
+                         ["framework:django", "language:python", "language:rust"])
+
+    def test_the_own_categories_of_a_project_are_not_overridden(self):
+        """framework:django belongs to alpha only - beta keeps language:rust."""
+        self._edit(["language:python"])
+        self.assertEqual(self._categories(self.alpha.id),
+                         ["framework:django", "language:python"])
+        self.assertEqual(self._categories(self.beta.id),
+                         ["language:python", "language:rust"])
+
+    def test_an_unchecked_shared_category_is_removed_from_every_project(self):
+        self._edit([])
+        self.assertEqual(self._categories(self.alpha.id), ["framework:django"])
+        self.assertEqual(self._categories(self.beta.id), ["language:rust"])
+
+    def test_cancelling_changes_nothing(self):
+        self._edit(None)
+        self.assertEqual(self._categories(self.alpha.id),
+                         ["framework:django", "language:python"])
+        self.assertEqual(self._categories(self.beta.id),
+                         ["language:python", "language:rust"])
+
+
+class TestClickOutsideBlur(unittest.TestCase):
+    """Clicking outside the search box blurs it (web-style).
+
+    Tk only moves the keyboard focus when the clicked widget can take it -
+    a click on a label, a frame or the canvas leaves the focus in the entry.
+    """
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        setup_theme(self.root)
+        conn = get_conn()
+        conn.execute('DELETE FROM categories')
+        conn.execute('DELETE FROM projects')
+        conn.commit()
+        self.app = ProdexApp(self.root)
+        self.entry = self.app.sidebar.search_entry
+        self.root.update()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    class _Event:
+        """A click event on *widget*."""
+
+        def __init__(self, widget):
+            self.widget = widget
+
+    def _search_has_the_focus(self):
+        """Pretend the search entry holds the keyboard focus."""
+        return patch.object(self.root, "focus_get", return_value=self.entry)
+
+    def test_the_click_binding_is_registered(self):
+        self.assertTrue(self.root.bind_all("<Button-1>"))
+
+    def test_a_click_on_a_neutral_widget_blurs_the_search(self):
+        label = ttk.Label(self.root, text="neutral")
+        with self._search_has_the_focus(), \
+                patch.object(label, "focus_set") as focus_set:
+            self.app._on_click_outside(self._Event(label))
+        focus_set.assert_called_once()
+
+    def test_a_click_on_the_search_keeps_the_focus(self):
+        with self._search_has_the_focus(), \
+                patch.object(self.entry, "focus_set") as focus_set:
+            self.app._on_click_outside(self._Event(self.entry))
+        focus_set.assert_not_called()
+
+    def test_a_click_on_a_menu_keeps_the_focus(self):
+        """The menubar and the context menu are not a 'click somewhere else'."""
+        menu = tk.Menu(self.root)
+        with self._search_has_the_focus(), \
+                patch.object(menu, "focus_set") as focus_set:
+            self.app._on_click_outside(self._Event(menu))
+        focus_set.assert_not_called()
+
+    def test_a_click_on_a_scrollbar_keeps_the_focus(self):
+        scrollbar = ttk.Scrollbar(self.root)
+        with self._search_has_the_focus(), \
+                patch.object(scrollbar, "focus_set") as focus_set:
+            self.app._on_click_outside(self._Event(scrollbar))
+        focus_set.assert_not_called()
+
+    def test_a_click_elsewhere_does_not_touch_a_focused_input(self):
+        """Only the search entry is blurred - a dialog input keeps its focus."""
+        entry = ttk.Entry(self.root)
+        label = ttk.Label(self.root, text="neutral")
+        with patch.object(self.root, "focus_get", return_value=entry), \
+                patch.object(entry, "focus_set") as focus_set:
+            self.app._on_click_outside(self._Event(label))
+        focus_set.assert_not_called()
+
+    def test_a_real_click_on_a_neutral_widget_blurs_the_search(self):
+        """The integration check: Tk really moves the focus."""
+        self.root.deiconify()
+        self.root.update()
+        label = ttk.Label(self.root, text="neutral")
+        label.pack()
+        self.root.update()
+        try:
+            self.root.focus_force()
+        except tk.TclError as exc:
+            self.skipTest(f"the display cannot give the keyboard focus: {exc}")
+        self.entry.focus_set()
+        self.root.update()
+        if self.root.focus_get() is not self.entry:
+            self.skipTest("the display does not give the keyboard focus")
+
+        label.event_generate("<Button-1>", x=2, y=2)
+        self.root.update()
+        # the clicked widget takes the focus, the search entry gets its
+        # <FocusOut> and blurs
+        self.assertIs(self.root.focus_get(), label)
+
+
 class TestSearchAndFilter(unittest.TestCase):
     """Test search and filter functionality."""
 
@@ -275,20 +444,60 @@ class TestSearchAndFilter(unittest.TestCase):
         from app.ui.windows import ProdexApp
         from app.db import create_project, add_category
         import tempfile
-        
+
         app = ProdexApp(self.root)
-        
+
         with tempfile.TemporaryDirectory() as tmpdir:
             p = create_project('Test', tmpdir)
             add_category(p.id, 'language', 'python')
-            
+
             app.category_filter = {'language': ['python']}
             app._apply_filters = MagicMock()  # We'll mock the filter apply
-            
+
             app._clear_filters()
-            
+
             self.assertEqual(app.category_filter, {})
             self.assertEqual(app.search_query, "")
+
+    def test_the_same_query_does_not_rebuild_the_cards(self):
+        from app.ui.windows import ProdexApp
+
+        app = ProdexApp(self.root)
+        app.search_query = "alpha"
+        app._refresh_projects = MagicMock()
+
+        app._on_search_change("alpha")
+        app._refresh_projects.assert_not_called()
+
+    def test_a_new_query_rebuilds_the_cards(self):
+        from app.ui.windows import ProdexApp
+
+        app = ProdexApp(self.root)
+        app.search_query = "alpha"
+        app._refresh_projects = MagicMock()
+
+        app._on_search_change("beta")
+        app._refresh_projects.assert_called_once()
+        self.assertEqual(app.search_query, "beta")
+
+    def test_a_cleared_search_box_clears_the_query(self):
+        """The click-outside blur makes the unfocused state the normal one -
+        a programmatic clear still has to reach the app."""
+        from app.ui.windows import ProdexApp
+
+        app = ProdexApp(self.root)
+        entry = app.sidebar.search_entry
+
+        entry.set_value("alpha")
+        time.sleep(0.3)
+        self.root.update()
+        self.assertEqual(app.search_query, "alpha")
+
+        # the entry does not have the focus here - the clear still counts
+        entry.set_value("")
+        time.sleep(0.3)
+        self.root.update()
+        self.assertEqual(app.search_query, "")
 
 
 class TestProjectActions(unittest.TestCase):

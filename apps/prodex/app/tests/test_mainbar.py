@@ -13,6 +13,44 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from app.ui.mainbar import Mainbar, Card, EmptyState
 from app.ui.theme import setup_theme
 from app.db import get_conn, create_project, add_category, Project
+from unittest.mock import patch
+
+
+class TestWheelHitTest(unittest.TestCase):
+    """The global wheel binding asks which widget is under the pointer."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        setup_theme(self.root)
+        self.mainbar = Mainbar(self.root, view_mode="list")
+
+    def tearDown(self):
+        self.root.destroy()
+
+    class _Event:
+        x_root = 100
+        y_root = 100
+
+    def test_a_native_menu_under_the_pointer_is_not_the_mainbar(self):
+        """REGRESSION: the pointer was over the menubar - Tk returns the path
+        '.#!menu', which tkinter cannot resolve to a Python widget (the menu
+        has no wrapper). It must not raise, the wheel event is ignored."""
+        with patch.object(self.mainbar.canvas, "winfo_containing",
+                          side_effect=KeyError("#!menu")):
+            self.assertFalse(self.mainbar._over_mainbar(self._Event()))
+
+    def test_the_wheel_event_over_a_menu_is_ignored(self):
+        with patch.object(self.mainbar.canvas, "winfo_containing",
+                          side_effect=KeyError("#!menu")):
+            with patch.object(self.mainbar.canvas, "yview_scroll") as scroll:
+                self.mainbar._on_scroll(self._Event())
+        scroll.assert_not_called()
+
+    def test_the_pointer_over_the_canvas_is_the_mainbar(self):
+        with patch.object(self.mainbar.canvas, "winfo_containing",
+                          return_value=self.mainbar.canvas):
+            self.assertTrue(self.mainbar._over_mainbar(self._Event()))
 
 
 class TestMainbar(unittest.TestCase):
