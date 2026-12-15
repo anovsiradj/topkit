@@ -26,17 +26,17 @@ class ProjectDialog(BaseDialog):
         self.name_var = tk.StringVar(value=project.name if project else "")
         self.name_entry = ttk.Entry(self.main, textvariable=self.name_var,
                                     font=(Typography.get_font_family(), 13))
-        self.name_entry.pack(fill=tk.X, pady=(Spacing.xs, Spacing.md))
+        self.name_entry.pack(fill=tk.X, pady=(Spacing.s2, Spacing.s3))
 
         # Path
         ttk.Label(self.main, text=t("dialog_path"), style="Title.TLabel").pack(anchor=tk.W)
         path_frame = ttk.Frame(self.main)
-        path_frame.pack(fill=tk.X, pady=(Spacing.xs, Spacing.md))
+        path_frame.pack(fill=tk.X, pady=(Spacing.s2, Spacing.s3))
 
         self.path_var = tk.StringVar(value=project.path if project else "")
         ttk.Entry(path_frame, textvariable=self.path_var).pack(side=tk.LEFT, fill=tk.X, expand=True)
         ttk.Button(path_frame, text=t("dialog_browse"), style="Ghost.TButton",
-                  command=self._browse_path).pack(side=tk.LEFT, padx=(Spacing.sm, 0))
+                  command=self._browse_path).pack(side=tk.LEFT, padx=(Spacing.s2, 0))
 
         # Categories
         ttk.Label(self.main, text=t("dialog_categories"), style="Title.TLabel").pack(anchor=tk.W)
@@ -49,7 +49,7 @@ class ProjectDialog(BaseDialog):
             get_values=lambda k: self.all_values.get(k, []),
             on_change=self._on_cat_change
         )
-        self.cat_input.pack(fill=tk.X, pady=(Spacing.xs, Spacing.md))
+        self.cat_input.pack(fill=tk.X, pady=(Spacing.s2, Spacing.s3))
 
         if existing_cats:
             self.cat_input.set_categories(existing_cats)
@@ -58,16 +58,16 @@ class ProjectDialog(BaseDialog):
         ttk.Label(self.main, text=t("dialog_description"), style="Title.TLabel").pack(anchor=tk.W)
         self.desc_text = tk.Text(self.main, height=4, wrap=tk.WORD,
                                 font=(Typography.get_font_family(), 13))
-        self.desc_text.pack(fill=tk.X, pady=(Spacing.xs, Spacing.md))
+        self.desc_text.pack(fill=tk.X, pady=(Spacing.s2, Spacing.s3))
         if project and project.description:
             self.desc_text.insert("1.0", project.description)
 
-        # Buttons
-        btn_frame = ttk.Frame(self.main)
-        btn_frame.pack(fill=tk.X, pady=(Spacing.lg, 0))
+        # Buttons (the footer is pinned - the body scrolls behind it)
+        btn_frame = ttk.Frame(self.footer)
+        btn_frame.pack(fill=tk.X, pady=(Spacing.s5, 0))
 
         ttk.Button(btn_frame, text=t("dialog_cancel"), command=self.cancel).pack(side=tk.RIGHT)
-        ttk.Button(btn_frame, text=t("dialog_save"), style="Accent.TButton", command=self._save).pack(side=tk.RIGHT, padx=Spacing.sm)
+        ttk.Button(btn_frame, text=t("dialog_save"), style="Accent.TButton", command=self._save).pack(side=tk.RIGHT, padx=Spacing.s2)
 
         # Focus name field
         self.name_entry.focus_set()

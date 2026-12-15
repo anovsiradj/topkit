@@ -34,15 +34,14 @@ DESCRIPTION_MAX_LINES = 3
 
 
 def keep_aspect_ratio(container: tk.Widget, ratio: float):
-    """Pin a grid cell to ``width * ratio`` (height = 3, width = 4).
+    """Keep a grid cell at ``width * ratio`` (height = 3, width = 4).
 
-    The ratio is a hard constraint: the cell is *always* exactly that tall, and
-    the card content has to fit inside it - which is what the wrap/ellipsis of
-    its text is for. Tk has no aspect-ratio box, so the height is recomputed
-    from the allocated width on every ``<Configure>``, and
-    ``pack_propagate(False)`` is required: without it the child's request would
-    win over the height we set (same Tk behaviour as the sidebar filters
-    frame) and the cell would just be as tall as its content.
+    The ratio is the **minimum** height, not a hard cap: a cell whose content
+    needs more room (a project with many category chips) grows, so nothing is
+    ever clipped or hidden. Tk has no aspect-ratio box, so the height is
+    recomputed from the allocated width (or the content request, whichever is
+    larger) on every ``<Configure>``, and ``pack_propagate(False)`` keeps the
+    child's request from winning over the height we set.
     """
     container.pack_propagate(False)
 
@@ -50,7 +49,10 @@ def keep_aspect_ratio(container: tk.Widget, ratio: float):
         width = event.width if event else container.winfo_width()
         if width <= 1:
             return
-        height = int(round(width * ratio))
+        ideal = int(round(width * ratio))
+        needed = max((child.winfo_reqheight()
+                      for child in container.winfo_children()), default=0)
+        height = max(ideal, needed)
         if container.winfo_height() != height:
             container.configure(height=height)
 
@@ -86,7 +88,7 @@ class Card(ttk.Frame):
                  on_check: Callable[[Project, bool], None] = None,
                  **kwargs):
         super().__init__(parent, style="Card.TFrame",
-                         padding=(Spacing.xl, Spacing.lg), **kwargs)
+                         padding=(Spacing.s5, Spacing.s4), **kwargs)
         self.project = project
         self.layout = layout
         self._selected = False
@@ -123,13 +125,13 @@ class Card(ttk.Frame):
 
         # Bootstrap card footer: actions on the trailing edge
         actions = ttk.Frame(self)
-        actions.pack(fill=tk.X, pady=(Spacing.sm, 0))
+        actions.pack(fill=tk.X, pady=(Spacing.s3, 0))
         self._build_actions(actions)
 
     def _build_row(self):
         """Horizontal card (Bootstrap ``.card-row``): lead | body | actions."""
         lead = ttk.Frame(self)
-        lead.pack(side=tk.LEFT, fill=tk.Y, padx=(0, Spacing.lg))
+        lead.pack(side=tk.LEFT, fill=tk.Y, padx=(0, Spacing.s4))
         ttk.Label(lead, text=get_icon("folder"),
                   style="CardIcon.TLabel").pack(side=tk.LEFT)
 
@@ -142,7 +144,7 @@ class Card(ttk.Frame):
         self._build_badges(body)
 
         actions = ttk.Frame(self)
-        actions.pack(side=tk.RIGHT, fill=tk.Y, padx=(Spacing.lg, 0))
+        actions.pack(side=tk.RIGHT, fill=tk.Y, padx=(Spacing.s4, 0))
         self._build_actions(actions)
 
     def _build_title(self, parent):
@@ -154,7 +156,7 @@ class Card(ttk.Frame):
             pin = ttk.Label(header, text=get_icon("pin"),
                             foreground=get_colors()["accent"],
                             font=(Typography.get_font_family(), 12))
-            pin.pack(side=tk.LEFT, padx=(0, Spacing.sm))
+            pin.pack(side=tk.LEFT, padx=(0, Spacing.s1))
 
         self.title_lbl = EllipsisLabel(header, text=self.project.name,
                                        style="CardTitle.TLabel")
@@ -164,7 +166,8 @@ class Card(ttk.Frame):
         """Card subtitle - the project path."""
         self.path_lbl = EllipsisLabel(parent, text=self.project.display_path,
                                       style="CardSubtitle.TLabel")
-        self.path_lbl.pack(fill=tk.X, pady=(Spacing.xs, 0))
+        # a subtitle reduces the gap above it (Bootstrap .card-subtitle)
+        self.path_lbl.pack(fill=tk.X, pady=(Spacing.s1, 0))
 
     def _build_description(self, parent):
         """Card text - the description. Wrapped, clamped, always readable."""
@@ -172,26 +175,24 @@ class Card(ttk.Frame):
         if not text:
             return
         label = WrapEllipsisLabel(parent, text=text, max_lines=DESCRIPTION_MAX_LINES)
-        label.pack(fill=tk.X, pady=(Spacing.xs, 0))
+        label.pack(fill=tk.X, pady=(Spacing.s2, 0))
         return label
 
     def _build_badges(self, parent):
         """Category badges (Bootstrap badge row).
 
-        The badges wrap onto a second row when the card column is narrow
-        (3+ columns in the grid), otherwise they are clipped mid-word.
+        Every category of the project is shown - no cap and no "+N" label:
+        they wrap onto a new row whenever they run out of width. In the grid
+        the cell grows with them (the 3:4 ratio is the minimum height), so a
+        project with many categories is never clipped.
         """
         if not self.project.categories:
             return
         cats_frame = FlowFrame(parent)
-        cats_frame.pack(fill=tk.X, pady=(Spacing.sm, 0))
+        cats_frame.pack(fill=tk.X, pady=(Spacing.s2, 0))
 
-        for cat in self.project.categories[:3]:
+        for cat in self.project.categories:
             cats_frame.add(CategoryChip(cats_frame, cat))
-        if len(self.project.categories) > 3:
-            cats_frame.add(ttk.Label(cats_frame, text=f"+{len(self.project.categories) - 3}",
-                                     style="CardSubtitle.TLabel",
-                                     padding=(Spacing.sm, Spacing.xs)))
 
     def _build_actions(self, parent):
         """Card action buttons: [checkbox][open][..].
@@ -205,21 +206,21 @@ class Card(ttk.Frame):
                                 onvalue=True, offvalue=False,
                                 style="Card.TCheckbutton",
                                 command=self._on_check_toggled)
-        check.pack(side=tk.LEFT, padx=(0, Spacing.xs))
+        check.pack(side=tk.LEFT, padx=(0, Spacing.s2))
         ToolTip(check, t("action_select_project"))
         self._check_button = check
 
         open_btn = ttk.Button(parent, text=get_icon("external_link"),
                               style="Card.TGhost.TButton", width=3,
                               command=self._on_open_clicked)
-        open_btn.pack(side=tk.LEFT, padx=Spacing.xs)
+        open_btn.pack(side=tk.LEFT, padx=Spacing.s2)
         ToolTip(open_btn, t("action_open"))
         self._action_buttons.append(open_btn)
 
         more_btn = ttk.Button(parent, text=get_icon("more"),
                               style="Card.TGhost.TButton", width=3,
                               command=self._on_more_clicked)
-        more_btn.pack(side=tk.LEFT, padx=Spacing.xs)
+        more_btn.pack(side=tk.LEFT, padx=Spacing.s2)
         ToolTip(more_btn, t("action_more"))
         self._action_buttons.append(more_btn)
 
@@ -338,7 +339,7 @@ class Mainbar:
         # Content container (canvas for scrolling)
         self.list_container = ttk.Frame(self.parent)
         self.list_container.pack(fill=tk.BOTH, expand=True,
-                                 padx=Spacing.md, pady=Spacing.md)
+                                 padx=Spacing.s4, pady=Spacing.s4)
 
         self.canvas = tk.Canvas(self.list_container, highlightthickness=0,
                                 bg=get_colors()["bg_primary"])
@@ -377,10 +378,39 @@ class Mainbar:
     def _on_canvas_configure(self, event):
         """Keep the scrollable frame as wide as the canvas."""
         self.canvas.itemconfigure(self._window_id, width=event.width)
+        # the new width changes the row heights (the 3:4 ratio), so the
+        # content height changes with it
+        self._sync_canvas()
 
     def _on_inner_configure(self, event):
         """Update the scroll region when the content changes size."""
-        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        self._sync_canvas()
+
+    def _sync_canvas(self):
+        """Match the scrollable frame with the content.
+
+        Tk does **not** shrink a canvas window item when its content gets
+        shorter, so the old size (and with it the scrollregion) would stay -
+        and a stale scroll offset would leave the cards outside the
+        viewport: the mainbar looked empty after a search.
+        """
+        self.inner.update_idletasks()
+        height = self.inner.winfo_reqheight()
+        # the offset is in pixels - read it before the scrollregion changes
+        offset = self.canvas.canvasy(0)
+        if self.projects:
+            # the height of the window item is automatic again, so Tk
+            # follows the content
+            self.canvas.itemconfigure(self._window_id, height=0)
+        else:
+            # the empty state fills the viewport (it is centered in it)
+            height = self.canvas.winfo_height()
+            self.canvas.itemconfigure(self._window_id, height=height)
+        self.canvas.configure(scrollregion=(0, 0, self.canvas.winfo_width(),
+                                            height))
+        # the offset has to fit the new content
+        offset = min(offset, max(0, height - self.canvas.winfo_height()))
+        self.canvas.yview_moveto(offset / height if height else 0.0)
 
     def _get_colors(self):
         return get_colors()
@@ -418,6 +448,7 @@ class Mainbar:
 
         if not self.projects:
             self.empty_state.pack(fill=tk.BOTH, expand=True)
+            self._sync_canvas()
             return
 
         self.empty_state.pack_forget()
@@ -426,6 +457,11 @@ class Mainbar:
             self._render_grid()
         else:
             self._render_list()
+
+        # The cards were rebuilt: the scrollable frame has to follow the new
+        # content, otherwise a stale scrollregion (or a stale scroll offset)
+        # leaves the cards outside the viewport.
+        self._sync_canvas()
 
         # Cards are recreated on every refresh, so the focus highlight and the
         # checkbox state have to be re-applied or the app keeps a focused
@@ -441,7 +477,7 @@ class Mainbar:
                         on_context_menu=self._on_project_context_menu,
                         on_open=self._on_project_opened,
                         on_check=self._on_project_checked)
-            card.pack(fill=tk.X, pady=(0, Spacing.md))
+            card.pack(fill=tk.X, pady=(0, Spacing.s4))
 
     def _render_grid(self):
         """Render cards in a Bootstrap grid (``.row.row-cols-N``).
@@ -455,7 +491,7 @@ class Mainbar:
 
         for i in range(0, len(self.projects), cols):
             row = ttk.Frame(self.inner)
-            row.pack(fill=tk.X, pady=(0, Spacing.md))
+            row.pack(fill=tk.X, pady=(0, Spacing.s4))
             row.grid_rowconfigure(0, weight=1)
 
             for j in range(cols):
@@ -464,7 +500,14 @@ class Mainbar:
                 # "new": the cell keeps the height the aspect ratio gave
                 # it. With "nsew" the row would stretch every cell to the
                 # tallest one and the narrower ones would lose the ratio.
-                column.grid(column=j, row=0, sticky="new", padx=Spacing.sm)
+                #
+                # The gutters are the Bootstrap `.g-4` gap (12px): half of it
+                # on every side of the cell, so the space between two cards
+                # is exactly one gutter and the row has no edge padding
+                # (Bootstrap 6 rows use a native CSS gap).
+                column.grid(column=j, row=0, sticky="new",
+                            padx=(0 if j == 0 else Spacing.s2,
+                                  0 if j == cols - 1 else Spacing.s2))
 
                 idx = i + j
                 if idx >= len(self.projects):
@@ -480,7 +523,12 @@ class Mainbar:
                 # place (not pack) so the card is exactly as tall as the cell:
                 # pack would let the content overflow its fixed height.
                 card.place(relx=0, rely=0, relwidth=1, relheight=1)
-                keep_aspect_ratio(column, GRID_ASPECT_RATIO)
+                apply_ratio = keep_aspect_ratio(column, GRID_ASPECT_RATIO)
+                # the card is placed to fill the cell, so the cell has to be
+                # re-measured when the card re-wraps its content (a narrower
+                # column needs more chip rows) - that is a Configure on the
+                # card, not on the cell.
+                card.bind("<Configure>", apply_ratio)
 
     # ==================== Events ====================
 

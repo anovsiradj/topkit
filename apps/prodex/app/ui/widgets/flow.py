@@ -13,10 +13,12 @@ class FlowFrame(ttk.Frame):
 
     The sidebar is only 240px wide, so a key with many values used to push its
     badges out of the window. Children are placed (not packed) so every row can
-    be positioned explicitly.
+    be positioned explicitly. The distance between the children is the
+    Bootstrap gap (``Spacing.s2`` = ``.gap-2``) and applies to the wrapped
+    rows as well.
     """
 
-    def __init__(self, parent, gap: int = Spacing.xs, **kwargs):
+    def __init__(self, parent, gap: int = Spacing.s2, **kwargs):
         super().__init__(parent, **kwargs)
         self.gap = gap
         self._items: list[tk.Widget] = []
@@ -27,7 +29,17 @@ class FlowFrame(ttk.Frame):
     def add(self, widget: tk.Widget):
         """Add a child to the flow."""
         self._items.append(widget)
+        # a removed child leaves a gap - the flow has to lay out again
+        widget.bind("<Destroy>", self._on_child_destroy)
         self._relayout()
+
+    def _on_child_destroy(self, event):
+        """Lay out again when a child is removed."""
+        try:
+            self._relayout()
+        except tk.TclError:
+            # the flow itself is being destroyed
+            pass
 
     def _relayout(self, event=None):
         # drop children that were destroyed directly (set_categories etc.)
@@ -51,7 +63,9 @@ class FlowFrame(ttk.Frame):
             w = widget.winfo_reqwidth()
             h = widget.winfo_reqheight()
             if x > 0 and x + w > width:
-                y += row_height
+                # a new row starts below the previous one - the gap is the
+                # Bootstrap `.gap-*` distance between the wrapped children
+                y += row_height + self.gap
                 x = 0
                 row_height = 0
             widget.place(x=x, y=y)

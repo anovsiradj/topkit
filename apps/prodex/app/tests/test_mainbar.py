@@ -273,6 +273,67 @@ class TestMainbar(unittest.TestCase):
         # Should not crash
 
 
+class TestCardCategories(unittest.TestCase):
+    """A card shows every category of the project - no cap, no "+N".
+
+    The old card rendered only the first three chips and hid the rest behind
+    a "+N" label (the grid cell is 3:4, so the chips were squeezed out).
+    """
+
+    _CATS = [f"key{i}:value{i}" for i in range(10)]
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        setup_theme(self.root)
+
+    def tearDown(self):
+        self.root.destroy()
+
+    @staticmethod
+    def _chips(card):
+        """Every CategoryChip on the card (they all carry a ``cat``)."""
+        found = []
+
+        def walk(widget):
+            for child in widget.winfo_children():
+                if hasattr(child, "cat"):
+                    found.append(child)
+                walk(child)
+
+        walk(card)
+        return found
+
+    def test_the_row_card_shows_every_category(self):
+        project = Project(id=1, name="many", path="/tmp/many",
+                          categories=self._CATS)
+        card = Card(self.root, project, layout="row")
+        self.root.update()
+        shown = sorted(chip.cat for chip in self._chips(card))
+        self.assertEqual(shown, sorted(self._CATS),
+                         f"the card shows {len(shown)} of {len(self._CATS)}")
+
+    def test_the_column_card_shows_every_category(self):
+        project = Project(id=1, name="many", path="/tmp/many",
+                          categories=self._CATS)
+        card = Card(self.root, project, layout="column")
+        self.root.update()
+        shown = sorted(chip.cat for chip in self._chips(card))
+        self.assertEqual(shown, sorted(self._CATS),
+                         f"the card shows {len(shown)} of {len(self._CATS)}")
+
+    def test_no_overflow_label_is_left(self):
+        """REGRESSION: the card ended with a '+7' label that hid categories."""
+        project = Project(id=1, name="many", path="/tmp/many",
+                          categories=self._CATS)
+        card = Card(self.root, project, layout="row")
+        self.root.update()
+        texts = [str(w.cget("text")) for w in card.winfo_children()
+                 if w.winfo_class() == "TLabel"]
+        self.assertFalse([t for t in texts if t.startswith("+")],
+                         f"an overflow label is still there: {texts}")
+
+
 class TestCard(unittest.TestCase):
     """Test Card component (Bootstrap-style)."""
 

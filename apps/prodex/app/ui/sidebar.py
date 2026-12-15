@@ -49,19 +49,17 @@ class Sidebar:
         """Build sidebar UI."""
         # View toggle (above the search box)
         self.view_frame = ttk.Frame(self.parent)
-        self.view_frame.pack(fill=tk.X, padx=Spacing.md, pady=(Spacing.md, 0))
+        self.view_frame.pack(fill=tk.X, padx=Spacing.s4, pady=(Spacing.s4, 0))
         
         self.view_list_btn = ttk.Button(self.view_frame, text=get_icon("list"),
                                         style="Toggle.TButton", width=4,
-                                        padding=(Spacing.md, Spacing.sm),
                                         command=lambda: self._on_view_clicked("list"))
         self.view_list_btn.pack(side=tk.LEFT, fill=tk.X, expand=True,
-                                padx=(0, Spacing.xs))
+                                padx=(0, Spacing.s1))
         ToolTip(self.view_list_btn, t("view_list_view"))
         
         self.view_grid_btn = ttk.Button(self.view_frame, text=get_icon("grid"),
                                         style="Toggle.TButton", width=4,
-                                        padding=(Spacing.md, Spacing.sm),
                                         command=lambda: self._on_view_clicked("grid"))
         self.view_grid_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
         ToolTip(self.view_grid_btn, t("view_grid_view"))
@@ -74,12 +72,12 @@ class Sidebar:
             placeholder=t("search_placeholder"),
             on_change=self._on_search_changed
         )
-        self.search_entry.pack(fill=tk.X, padx=Spacing.md, pady=Spacing.md)
+        self.search_entry.pack(fill=tk.X, padx=Spacing.s4, pady=Spacing.s4)
         
         # Categories section (badges). The two sections below the search box
         # ("Selected Items" and "Active Filters") are packed right before it.
         self.categories_frame = ttk.Frame(self.parent)
-        self.categories_frame.pack(fill=tk.BOTH, expand=True, padx=Spacing.md, pady=Spacing.sm)
+        self.categories_frame.pack(fill=tk.BOTH, expand=True, padx=Spacing.s4, pady=Spacing.s3)
         
         # Sections below the search box (rebuilt whenever their content changes)
         self.selection_frame = None
@@ -87,9 +85,9 @@ class Sidebar:
         self._rebuild_sections()
         
         # Stats footer
-        ttk.Separator(self.parent).pack(fill=tk.X, padx=Spacing.md, pady=Spacing.sm)
+        ttk.Separator(self.parent).pack(fill=tk.X, padx=Spacing.s4, pady=Spacing.s3)
         self.stats_label = ttk.Label(self.parent, text="", style="Caption.TLabel")
-        self.stats_label.pack(fill=tk.X, padx=Spacing.md, pady=(0, Spacing.md))
+        self.stats_label.pack(fill=tk.X, padx=Spacing.s4, pady=(0, Spacing.s4))
         
         # Initial render
         self.refresh_categories()
@@ -136,7 +134,7 @@ class Sidebar:
             # Key label on its own row - the badges below it get the full
             # 240px sidebar width instead of the leftovers next to the label.
             ttk.Label(self.categories_frame, text=f"{key}:",
-                      style="Subtitle.TLabel").pack(anchor=tk.W, pady=(Spacing.md, Spacing.xs))
+                      style="Subtitle.TLabel").pack(anchor=tk.W, pady=(Spacing.s4, Spacing.s1))
             
             # Values badges container (wraps onto multiple rows when needed)
             values_frame = FlowFrame(self.categories_frame)
@@ -180,20 +178,24 @@ class Sidebar:
         # Selected items (the bulk selection) - hidden while nothing is checked
         if self.selected_count:
             self.selection_frame = ttk.Frame(self.parent)
-            self.selection_frame.pack(fill=tk.X, padx=Spacing.md,
+            self.selection_frame.pack(fill=tk.X, padx=Spacing.s4,
                                       before=self.categories_frame)
 
             header = ttk.Frame(self.selection_frame)
-            header.pack(fill=tk.X, pady=(Spacing.sm, Spacing.xs))
+            header.pack(fill=tk.X, pady=(Spacing.s3, Spacing.s1))
 
             ttk.Label(header, text=t("sidebar_selected_items", count=self.selected_count),
                       style="Subtitle.TLabel").pack(side=tk.LEFT)
+            # the sidebar is only 240px wide: the clear button needs a
+            # compact padding, otherwise the header pushes it out of the
+            # window
             ttk.Button(header, text=t("sidebar_clear_selection"), style="Ghost.TButton",
+                       padding=(Spacing.s1, Spacing.s1),
                        command=self._on_clear_selection_clicked).pack(side=tk.RIGHT)
 
         # Active filters
         self.filters_frame = ttk.Frame(self.parent)
-        self.filters_frame.pack(fill=tk.X, padx=Spacing.md,
+        self.filters_frame.pack(fill=tk.X, padx=Spacing.s4,
                                 before=self.categories_frame)
 
         if not self.category_filter:
@@ -201,7 +203,7 @@ class Sidebar:
         
         # Header
         ttk.Label(self.filters_frame, text=t("sidebar_active_filters"),
-                style="Subtitle.TLabel").pack(anchor=tk.W, pady=(Spacing.sm, Spacing.xs))
+                style="Subtitle.TLabel").pack(anchor=tk.W, pady=(Spacing.s3, Spacing.s1))
         
         # Filter chips (wrap onto multiple rows when needed)
         chips_frame = FlowFrame(self.filters_frame)
@@ -216,7 +218,7 @@ class Sidebar:
                               foreground=fg_color,
                               background=bg_color,
                               font=(Typography.get_font_family(), Typography.get_sizes()["caption"], "bold"),
-                              padding=(Spacing.sm, Spacing.xs),
+                              padding=(Spacing.s2, Spacing.s1),
                               cursor="hand2")
                 lbl.pack(side=tk.LEFT)
                 lbl.bind("<Button-1>", lambda e, k=key, v=value: self._on_filter_removed(k, v))
@@ -229,7 +231,7 @@ class Sidebar:
         # Clear all
         ttk.Button(self.filters_frame, text=t("sidebar_clear_all"),
                   style="Ghost.TButton",
-                  command=self._on_clear_filters_clicked).pack(fill=tk.X, pady=Spacing.sm)
+                  command=self._on_clear_filters_clicked).pack(fill=tk.X, pady=Spacing.s3)
     
     def set_selected_count(self, count: int):
         """Show how many cards are checked (the bulk selection)."""
@@ -296,7 +298,7 @@ class CategoryBadge(ttk.Label):
             foreground=fg_color,
             background=bg_color,
             font=(Typography.get_font_family(), Typography.get_sizes()["caption"], "bold"),
-            padding=(Spacing.sm, Spacing.xs),
+            padding=(Spacing.s2, Spacing.s1),
             cursor="hand2" if on_click else ""
         )
         

@@ -4,7 +4,7 @@ from __future__ import annotations
 import tkinter as tk
 from typing import Optional
 
-from app.ui.theme import get_colors, Typography
+from app.ui.theme import get_colors, Spacing, Typography
 
 
 class ToolTip:
@@ -46,7 +46,7 @@ class ToolTip:
         label = tk.Label(tw, text=self.text, background=colors["bg_tertiary"],
                         foreground=colors["text_primary"], relief="solid", borderwidth=1,
                         font=(Typography.get_font_family(), Typography.get_sizes()["caption"]),
-                        padx=8, pady=4)
+                        padx=Spacing.s3, pady=Spacing.s1)
         label.pack()
 
     def _hide(self, event=None):

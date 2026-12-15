@@ -25,7 +25,7 @@ from app.ui.mainbar import (Mainbar, Card, GRID_ASPECT_RATIO,
                             DESCRIPTION_MAX_LINES)
 from app.ui.sidebar import Sidebar
 from app.ui.widgets import EllipsisLabel, WrapEllipsisLabel
-from app.ui.theme import setup_theme, ICONS
+from app.ui.theme import setup_theme, Spacing, ICONS
 from app.ui.color import category_colors, hex_to_rgb
 from app.db import Project, get_conn, create_project, get_setting, set_setting
 
@@ -368,6 +368,20 @@ class TestGridCardAspectRatio(unittest.TestCase):
     def _cards(self):
         return list(self.mainbar._all_cards())
 
+    @staticmethod
+    def _chips(card):
+        """Every CategoryChip on the card (they all carry a ``cat``)."""
+        found = []
+
+        def walk(widget):
+            for child in widget.winfo_children():
+                if hasattr(child, "cat"):
+                    found.append(child)
+                walk(child)
+
+        walk(card)
+        return found
+
     def _cells(self):
         cells = []
         for row in self.mainbar.inner.winfo_children():
@@ -410,6 +424,128 @@ class TestGridCardAspectRatio(unittest.TestCase):
             self.assertAlmostEqual(cell.winfo_height(),
                                   cell.winfo_width() * GRID_ASPECT_RATIO,
                                   delta=1, msg="empty cell")
+
+    def test_every_category_is_shown_on_a_card(self):
+        """REGRESSION: the card dropped every category past the third one.
+
+        Categories are not clamped - the card shows them all, and the grid
+        cell grows for them.
+        """
+        cats = [f"key{i}:value{i}" for i in range(12)]
+        project = Project(id=99, name="many", path="/tmp/many",
+                          categories=cats)
+        self.mainbar.refresh([project])
+        self.root.update()
+        card = self._cards()[0]
+        self.assertEqual(sorted(c.cat for c in self._chips(card)),
+                         sorted(cats),
+                         "the card does not show every category")
+
+    def test_the_grid_gutter_is_the_bootstrap_gutter(self):
+        """The cards of a row are separated by the Bootstrap ``.g-4`` gutter."""
+        self.mainbar.set_grid_columns(3)
+        self.mainbar.refresh(self.projects)
+        self.root.update()
+        left, right = self._cards()[:2]
+        distance = (right.winfo_rootx()
+                    - (left.winfo_rootx() + left.winfo_width()))
+        self.assertEqual(distance, Spacing.s4,
+                         "the cards are not separated by the .g-4 gutter")
+
+    def test_the_ratio_is_a_minimum_not_a_cap(self):
+        """The cell is never shorter than the 3:4 ratio."""
+        for cols in (3, 4, 6, 8):
+            self.mainbar.set_grid_columns(cols)
+            self.mainbar.refresh([self.projects[0]])
+            self.root.update()
+            card = self._cards()[0]
+            ideal = card.winfo_width() * GRID_ASPECT_RATIO
+            self.assertGreaterEqual(card.winfo_height(), ideal - 1,
+                                    f"cols={cols}: the cell is shorter than the ratio")
+
+    def test_the_grid_cell_grows_for_many_categories(self):
+        """The 3:4 ratio is the minimum height - a full chip row needs room."""
+        cats = [f"key{i}:value{i}" for i in range(40)]
+        project = Project(id=99, name="many", path="/tmp/many",
+                          categories=cats)
+        for cols in (3, 4, 6, 8):
+            self.mainbar.set_grid_columns(cols)
+            self.mainbar.refresh([project])
+            self.root.update()
+            card = self._cards()[0]
+            ideal = card.winfo_width() * GRID_ASPECT_RATIO
+            self.assertGreater(card.winfo_height(), ideal,
+                               f"cols={cols}: the cell did not grow for the chips")
+
+    def test_the_chips_of_a_full_card_stay_inside_it(self):
+        """Nothing may be clipped: every chip fits inside the card."""
+        cats = [f"key{i}:value{i}" for i in range(40)]
+        project = Project(id=99, name="many", path="/tmp/many",
+                          categories=cats)
+        for cols in (3, 4, 6, 8):
+            self.mainbar.set_grid_columns(cols)
+            self.mainbar.refresh([project])
+            self.root.update()
+            card = self._cards()[0]
+            for chip in self._chips(card):
+                self.assertLessEqual(
+                    chip.winfo_y() + chip.winfo_height(), card.winfo_height(),
+                    f"cols={cols}: a chip is clipped by the card")
+                self.assertGreaterEqual(chip.winfo_width(), 1, "a chip is invisible")
+
+
+class TestScrollAfterSearch(unittest.TestCase):
+    """REGRESSION: the mainbar looked empty after a search.
+
+    Tk keeps the old size of a canvas window item when the content gets
+    shorter, so the scrollregion (and the scroll offset) stayed stale and
+    the cards ended up outside the viewport.
+    """
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.geometry("1200x800+40+40")
+        self.root.deiconify()
+        setup_theme(self.root)
+        self.mainbar = Mainbar(self.root, view_mode="grid", grid_columns=3)
+        self.projects = [Project(id=i + 1, name=f"P{i}", path=f"/x/{i}")
+                         for i in range(30)]
+        self.mainbar.refresh(self.projects)
+        self.root.update()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _search(self, results=2):
+        """Scroll to the last cards, then search (fewer results)."""
+        self.mainbar.canvas.yview_moveto(1.0)
+        self.root.update()
+        self.mainbar.refresh(self.projects[:results])
+        self.root.update()
+
+    def test_the_cards_stay_visible_after_the_content_shrinks(self):
+        self._search()
+        canvas = self.mainbar.canvas
+        card = next(iter(self.mainbar._all_cards()))
+        self.assertGreaterEqual(card.winfo_rooty(), canvas.winfo_rooty(),
+                                "the cards are scrolled out of the viewport")
+        self.assertEqual(canvas.yview()[0], 0.0,
+                         "the canvas is still scrolled away from the cards")
+
+    def test_the_scrollregion_follows_the_content(self):
+        self._search()
+        region = [int(v) for v in
+                  self.mainbar.canvas.cget("scrollregion").split()]
+        self.assertEqual(region[3], self.mainbar.inner.winfo_reqheight(),
+                         "the scrollregion is stale")
+
+    def test_the_empty_state_is_visible(self):
+        self.mainbar.refresh([])
+        self.root.update()
+        empty = self.mainbar.empty_state
+        self.assertEqual(empty.winfo_manager(), "pack")
+        self.assertGreater(empty.winfo_height(), 50,
+                           "the empty state is collapsed")
 
 
 class TestCardTextFitting(unittest.TestCase):

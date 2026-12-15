@@ -284,10 +284,10 @@ class ProdexApp:
         """Build status bar."""
         self.status_label = ttk.Label(self.status_bar, text=t("status_ready"),
                                      style="Caption.TLabel")
-        self.status_label.pack(side=tk.LEFT, padx=Spacing.md)
+        self.status_label.pack(side=tk.LEFT, padx=Spacing.s4)
         
         self.stats_label = ttk.Label(self.status_bar, text="", style="Caption.TLabel")
-        self.stats_label.pack(side=tk.RIGHT, padx=Spacing.md)
+        self.stats_label.pack(side=tk.RIGHT, padx=Spacing.s4)
     
     def _bind_shortcuts(self):
         """Bind keyboard shortcuts."""

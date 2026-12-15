@@ -50,14 +50,14 @@ class CategoryInput(ttk.Frame):
 
         # Input row - two entries side by side
         row = ttk.Frame(self)
-        row.pack(fill=tk.X, pady=(0, Spacing.xs))
+        row.pack(fill=tk.X, pady=(0, Spacing.s2))
         row.grid_columnconfigure(0, weight=1, uniform="category")
         row.grid_columnconfigure(1, weight=1, uniform="category")
         row.grid_columnconfigure(2, weight=0)
 
         self.key_var = tk.StringVar()
         self.key_entry = ttk.Entry(row, textvariable=self.key_var)
-        self.key_entry.grid(row=0, column=0, sticky="ew", padx=(0, Spacing.xs))
+        self.key_entry.grid(row=0, column=0, sticky="ew", padx=(0, Spacing.s2))
         self.key_entry.bind("<KeyRelease>", self._on_key_release)
         self.key_entry.bind("<FocusIn>", self._on_focus_in)
         self.key_entry.bind("<FocusOut>", self._on_focus_out)
@@ -69,7 +69,7 @@ class CategoryInput(ttk.Frame):
 
         self.value_var = tk.StringVar()
         self.value_entry = ttk.Entry(row, textvariable=self.value_var)
-        self.value_entry.grid(row=0, column=1, sticky="ew", padx=(0, Spacing.xs))
+        self.value_entry.grid(row=0, column=1, sticky="ew", padx=(0, Spacing.s2))
         self.value_entry.bind("<KeyRelease>", self._on_value_release)
         self.value_entry.bind("<FocusIn>", self._on_focus_in)
         self.value_entry.bind("<FocusOut>", self._on_focus_out)
@@ -84,7 +84,7 @@ class CategoryInput(ttk.Frame):
 
         # Chips container (wraps onto a new row when the dialog is narrow)
         self.chips_frame = FlowFrame(self)
-        self.chips_frame.pack(fill=tk.X, pady=(Spacing.xs, 0))
+        self.chips_frame.pack(fill=tk.X, pady=(Spacing.s2, 0))
 
     # ==================== Suggestion list (datalist-like) ====================
 
@@ -144,7 +144,7 @@ class CategoryInput(ttk.Frame):
             # _pick takes the *index* - passing the label raised TypeError
             btn = ttk.Button(frame, text=item, style="Ghost.TButton",
                              command=lambda i=index: self._pick(i))
-            btn.pack(fill=tk.X, padx=Spacing.sm, pady=Spacing.xs)
+            btn.pack(fill=tk.X, padx=Spacing.s3, pady=Spacing.s1)
             self._suggestion_buttons.append(btn)
         self._highlight()
 
@@ -279,18 +279,18 @@ class CategoryInput(ttk.Frame):
             self._check_vars[cat] = var
             ttk.Checkbutton(chip, variable=var, style="Card.TCheckbutton",
                             command=lambda: self._notify_change()).pack(
-                side=tk.LEFT, padx=(0, Spacing.xs))
+                side=tk.LEFT, padx=(0, Spacing.s1))
 
         lbl = ttk.Label(chip, text=cat,
                        foreground=fg_color,
                        background=bg_color,
                        font=(Typography.get_font_family(), Typography.get_sizes()["caption"], "bold"),
-                       padding=(Spacing.sm, Spacing.xs))
+                       padding=(Spacing.s2, Spacing.s1))
         lbl.pack(side=tk.LEFT)
 
         btn = ttk.Button(chip, text=get_icon("close"), style="Card.TGhost.TButton",
                         width=2, command=lambda: self._remove_chip(cat, chip))
-        btn.pack(side=tk.LEFT, padx=(0, Spacing.xs))
+        btn.pack(side=tk.LEFT, padx=(0, Spacing.s1))
 
     def _remove_chip(self, cat: str, chip: ttk.Frame):
         self.categories = [c for c in self.categories if c != cat]

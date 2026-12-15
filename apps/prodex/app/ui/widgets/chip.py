@@ -26,7 +26,7 @@ class CategoryChip(ttk.Label):
             foreground=fg_color,
             background=bg_color,
             font=(Typography.get_font_family(), Typography.get_sizes()["caption"], "bold"),
-            padding=(Spacing.sm, Spacing.xs),
+            padding=(Spacing.s2, Spacing.s1),
             cursor="hand2" if on_click else ""
         )
 

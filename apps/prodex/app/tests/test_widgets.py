@@ -17,8 +17,66 @@ from app.ui.widgets import (
     EllipsisLabel, WrapEllipsisLabel, Debouncer, FlowFrame
 )
 from app.ui.color import lighten_color as _lighten_color
-from app.ui.theme import setup_theme
+from app.ui.theme import setup_theme, Spacing
 from app.tests import tolerant_grab
+
+
+class TestFlowFrame(unittest.TestCase):
+    """The flow lays its children out with the Bootstrap gap."""
+
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.geometry("400x300+40+40")
+        setup_theme(self.root)
+        self.flow = FlowFrame(self.root)
+        # placed (not packed): the flow needs a known width to lay the
+        # children out on its own
+        self.flow.place(x=0, y=0, width=400, height=200)
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _labels(self, texts):
+        labels = []
+        for text in texts:
+            label = ttk.Label(self.flow, text=text)
+            label.pack()
+            self.flow.add(label)
+            labels.append(label)
+        self.root.update()
+        return labels
+
+    def test_the_gap_is_the_bootstrap_gap(self):
+        self.assertEqual(self.flow.gap, Spacing.s2)
+
+    def test_the_children_are_separated_by_the_gap(self):
+        first, second = self._labels(["one", "two"])[:2]
+        distance = second.winfo_x() - (first.winfo_x() + first.winfo_width())
+        self.assertEqual(distance, Spacing.s2)
+
+    def test_the_wrapped_rows_are_separated_by_the_gap(self):
+        """A wrapped row starts one gap below the previous one."""
+        labels = self._labels(["one", "two", "three"])
+        # only the first label fits, so the second one starts a new row
+        self.flow.place_configure(width=labels[0].winfo_reqwidth() + Spacing.s2)
+        self.root.update()
+        self.assertGreater(labels[1].winfo_y(), labels[0].winfo_y(),
+                           "the second label did not wrap")
+        distance = labels[1].winfo_y() - (labels[0].winfo_y()
+                                          + labels[0].winfo_height())
+        self.assertEqual(distance, Spacing.s2)
+
+    def test_a_removed_child_leaves_no_gap(self):
+        """A destroyed child is taken out of the flow."""
+        labels = self._labels(["one", "two", "three"])
+        labels[1].destroy()
+        self.root.update()
+        remaining = [w for w in self.flow.winfo_children() if w.winfo_exists()]
+        self.assertEqual(len(remaining), 2, "the destroyed child is still there")
+        distance = (remaining[1].winfo_x()
+                    - (remaining[0].winfo_x() + remaining[0].winfo_width()))
+        self.assertEqual(distance, Spacing.s2,
+                         "the gap of the removed child is still there")
 
 
 class TestComponents(unittest.TestCase):
@@ -491,6 +549,14 @@ class TestEmptyState(unittest.TestCase):
         empty = EmptyState(self.root, "folder", "Title", "Message")
         self.assertIsInstance(empty, ttk.Frame)
 
+    def test_the_empty_state_has_a_size(self):
+        """REGRESSION: the content was *placed*, so the widget collapsed to
+        1x1 - the empty state stayed invisible in the mainbar."""
+        empty = EmptyState(self.root, "folder", "Title", "Message")
+        self.root.update()
+        self.assertGreater(empty.winfo_reqwidth(), 50)
+        self.assertGreater(empty.winfo_reqheight(), 50)
+
 
 class TestDialogs(unittest.TestCase):
     """Test dialog components."""
@@ -518,6 +584,75 @@ class TestDialogs(unittest.TestCase):
         from app.ui.widgets import ProjectDialog
         dialog = ProjectDialog(self.root)
         self.assertEqual(dialog.title(), "Add Project")
+        dialog.cancel()
+
+    @tolerant_grab
+    def test_the_dialog_grows_to_fit_its_content(self):
+        """The spacing between the fields is part of the content.
+
+        A fixed dialog height cut the content off once the spacing grew.
+        """
+        from app.ui.widgets import ProjectDialog
+        # the dialog needs a real geometry to be measured
+        self.root.deiconify()
+        self.root.geometry("900x700+40+40")
+        self.root.update()
+        dialog = ProjectDialog(self.root)
+        self.root.update()
+        self.assertGreaterEqual(dialog.winfo_height(),
+                                dialog.main.winfo_reqheight(),
+                                "the dialog is shorter than its content")
+        dialog.cancel()
+
+    @tolerant_grab
+    def test_the_dialog_never_grows_taller_than_the_screen(self):
+        """A project with many categories grows the body past the screen.
+
+        The dialog stops at the screen height and the body scrolls - the
+        buttons have to stay reachable.
+        """
+        from app.ui.widgets import BulkCategoryDialog
+        self.root.deiconify()
+        self.root.geometry("900x700+40+40")
+        self.root.update()
+        categories = [f"key{i}:value{i}" for i in range(80)]
+        dialog = BulkCategoryDialog(self.root, categories, [], {}, count=3)
+        self.root.update()
+        self.assertLessEqual(dialog.winfo_height(),
+                             dialog.winfo_screenheight(),
+                             "the dialog is taller than the screen")
+        # the buttons are pinned in the footer, inside the dialog
+        buttons = dialog.footer.winfo_children()[0]
+        bottom = (buttons.winfo_rooty() + buttons.winfo_height()
+                  - dialog.winfo_rooty())
+        self.assertLessEqual(bottom, dialog.winfo_height(),
+                             "the buttons are outside the dialog")
+        dialog.cancel()
+
+    @tolerant_grab
+    def test_the_body_scrolls_when_the_content_does_not_fit(self):
+        """The content that does not fit is scrollable, not cut off."""
+        from app.ui.widgets import BulkCategoryDialog
+        self.root.deiconify()
+        self.root.geometry("900x700+40+40")
+        self.root.update()
+        categories = [f"key{i}:value{i}" for i in range(80)]
+        dialog = BulkCategoryDialog(self.root, categories, [], {}, count=3)
+        self.root.update()
+        content = dialog.main.winfo_reqheight()
+        self.assertGreater(content, dialog.canvas.winfo_height(),
+                           "the content should not fit")
+        self.assertTrue(dialog.scrollbar.winfo_ismapped(),
+                        "the scrollbar is missing")
+        # the scroll region is the whole content
+        region = dialog.canvas.cget("scrollregion").split()
+        self.assertEqual(int(region[3]), content,
+                         "the scroll region is shorter than the content")
+        # the chips are not squeezed into nothing
+        chips = dialog.cat_input.chips_frame
+        self.assertGreaterEqual(chips.winfo_height(),
+                                chips.winfo_reqheight() - 1,
+                                "the chips are squeezed")
         dialog.cancel()
 
     @tolerant_grab
@@ -592,6 +727,37 @@ class TestDialogs(unittest.TestCase):
         self.assertTrue(flows, "the value badges must live in a FlowFrame")
         texts = sorted(str(c.cget("text")) for c in flows[0].winfo_children())
         self.assertEqual(texts, ["go", "js", "python"])
+        dialog.ok()
+
+    @tolerant_grab
+    def test_the_category_dialog_values_are_visible(self):
+        """REGRESSION: the values were squeezed into a column of nothing.
+
+        The list inside the dialog did not follow the width of its canvas,
+        so the badges had no room at all.
+        """
+        from app.ui.widgets import CategoryDialog
+        self.root.deiconify()
+        self.root.geometry("900x700+40+40")
+        self.root.update()
+        dialog = CategoryDialog(self.root, {"language": ["python", "js"]})
+        self.root.update()
+        flows = []
+
+        def collect(widget):
+            for child in widget.winfo_children():
+                if isinstance(child, FlowFrame):
+                    flows.append(child)
+                collect(child)
+
+        collect(dialog.main)
+        self.assertTrue(flows, "the value badges must live in a FlowFrame")
+        self.assertGreater(flows[0].winfo_width(), 50,
+                           "the badges have no room")
+        for badge in flows[0].winfo_children():
+            self.assertLessEqual(badge.winfo_x() + badge.winfo_width(),
+                                 flows[0].winfo_width(),
+                                 "a badge is outside of the flow")
         dialog.ok()
 
     @tolerant_grab

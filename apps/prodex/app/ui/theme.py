@@ -3,7 +3,8 @@
 Color modes follow Bootstrap 6's token structure (bg-body→1..4 elevation ramp,
 fg-body→1..4 foreground ramp, semantic primary/success/danger/warning/info),
 with hex values converted from Bootstrap's OKLCH tokens.
-Layout/spacing follow Apple HIG + Fluent 2 principles.
+Spacing follows Bootstrap 6's spacing utilities (padding / margin / gap / space
+on a 1rem base).
 See: https://getbootstrap.com/docs/6.0/customize/color-modes/
 """
 
@@ -114,14 +115,30 @@ class Colors:
 # ==================== Spacing ====================
 
 class Spacing:
-    """4px base unit spacing system."""
-    xs = 2
-    sm = 4
-    md = 8
-    lg = 12
-    xl = 16
-    xxl = 24
-    xxxl = 32
+    """Bootstrap 6 spacing scale (``$spacers``).
+
+    Bootstrap's ``$spacer`` is ``1rem`` (16px) and its spacing utilities run
+    from ``0`` to ``12``. Every token here is the pixel value of the matching
+    Bootstrap utility, so ``Spacing.s4`` is the value of ``.p-4``, ``.m-4``,
+    ``.gap-4`` and ``.space-y-4`` alike - one scale for padding, margin, gap
+    and space.
+
+    See: https://getbootstrap.com/docs/6.0/utilities/space/
+    """
+
+    s0 = 0
+    s1 = 4
+    s2 = 6
+    s3 = 8
+    s4 = 12
+    s5 = 16
+    s6 = 20
+    s7 = 24
+    s8 = 28
+    s9 = 32
+    s10 = 36
+    s11 = 40
+    s12 = 48
 
 
 # ==================== Typography ====================
@@ -222,8 +239,8 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
     style.configure("Caption.TLabel", font=(family, fonts["caption"]),
                     foreground=colors["text_muted"])
     
-    # Button
-    style.configure("TButton", font=(family, fonts["body"]), padding=(Spacing.md, Spacing.sm))
+    # Button (.btn: padding .75rem .375rem)
+    style.configure("TButton", font=(family, fonts["body"]), padding=(Spacing.s4, Spacing.s2))
     style.map("TButton",
         background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])],
         foreground=[("disabled", colors["text_muted"])]
@@ -231,7 +248,7 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
     
     style.configure("Accent.TButton", 
         background=colors["accent"], foreground=colors["text_inverse"],
-        font=(family, fonts["body"], "bold"), padding=(Spacing.md, Spacing.sm),
+        font=(family, fonts["body"], "bold"), padding=(Spacing.s4, Spacing.s2),
         borderwidth=0
     )
     style.map("Accent.TButton",
@@ -247,7 +264,7 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
     # surface color of the parent instead.
     style.configure("Ghost.TButton",
         background=colors["bg_primary"], foreground=colors["text_primary"],
-        padding=(Spacing.sm, Spacing.xs), borderwidth=0
+        padding=(Spacing.s3, Spacing.s1), borderwidth=0
     )
     style.map("Ghost.TButton",
         background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])],
@@ -258,7 +275,7 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
     style.configure("Accent.Ghost.TButton",
         background=colors["accent"], foreground=colors["text_inverse"],
         font=(family, fonts["body"], "bold"),
-        padding=(Spacing.sm, Spacing.xs), borderwidth=0
+        padding=(Spacing.s3, Spacing.s1), borderwidth=0
     )
     style.map("Accent.Ghost.TButton",
         background=[("active", colors["accent_hover"]), ("pressed", colors["accent"])]
@@ -267,7 +284,7 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
     # Segmented toggle (sidebar view switch): inactive segment stays visible
     style.configure("Toggle.TButton",
         background=colors["bg_secondary"], foreground=colors["text_primary"],
-        padding=(Spacing.md, Spacing.sm), borderwidth=0
+        padding=(Spacing.s4, Spacing.s2), borderwidth=0
     )
     style.map("Toggle.TButton",
         background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])]
@@ -275,7 +292,7 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
     style.configure("Accent.Toggle.TButton",
         background=colors["accent"], foreground=colors["text_inverse"],
         font=(family, fonts["body"], "bold"),
-        padding=(Spacing.md, Spacing.sm), borderwidth=0
+        padding=(Spacing.s4, Spacing.s2), borderwidth=0
     )
     style.map("Accent.Toggle.TButton",
         background=[("active", colors["accent_hover"]), ("pressed", colors["accent"])]
@@ -298,7 +315,7 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
                      ("CardSelected", "bg_selected")):
         style.configure(f"{name}.TGhost.TButton",
             background=colors[bg], foreground=colors["text_secondary"],
-            padding=(Spacing.sm, Spacing.xs), borderwidth=0
+            padding=(Spacing.s2, Spacing.s1), borderwidth=0
         )
         style.map(f"{name}.TGhost.TButton",
             background=[("active", colors["bg_hover"]), ("pressed", colors["bg_active"])]
@@ -311,13 +328,13 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
     
     style.configure("Danger.TButton",
         background=colors["error"], foreground=colors["text_inverse"],
-        padding=(Spacing.md, Spacing.sm), borderwidth=0
+        padding=(Spacing.s4, Spacing.s2), borderwidth=0
     )
     style.map("Danger.TButton",
         background=[("active", "#E03030"), ("pressed", "#C02020")]
     )
     
-    # Entry
+    # Entry (.form-control: padding .75rem .375rem)
     style.configure("TEntry", 
         fieldbackground=colors["bg_input"], 
         foreground=colors["text_primary"],
@@ -325,7 +342,7 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
         lightcolor=colors["border"],
         darkcolor=colors["border"],
         borderwidth=1,
-        padding=(Spacing.md, Spacing.sm),
+        padding=(Spacing.s4, Spacing.s2),
         font=(family, fonts["body"])
     )
     style.map("TEntry",
@@ -334,14 +351,14 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
         darkcolor=[("focus", colors["border_focus"])]
     )
     
-    style.configure("Search.TEntry", padding=(Spacing.lg, Spacing.md))
+    style.configure("Search.TEntry", padding=(Spacing.s5, Spacing.s3))
     
-    # Combobox
+    # Combobox (.form-select: padding .75rem .375rem)
     style.configure("TCombobox",
         fieldbackground=colors["bg_input"],
         foreground=colors["text_primary"],
         bordercolor=colors["border"],
-        padding=(Spacing.md, Spacing.sm),
+        padding=(Spacing.s4, Spacing.s2),
         font=(family, fonts["body"])
     )
     
@@ -358,7 +375,7 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
         background=colors["bg_secondary"],
         foreground=colors["text_secondary"],
         font=(family, fonts["caption"], "bold"),
-        padding=(Spacing.md, Spacing.sm),
+        padding=(Spacing.s3, Spacing.s2),
         borderwidth=0
     )
     style.map("Treeview",
@@ -389,7 +406,7 @@ def setup_theme(root: tk.Tk, theme: Literal["light", "dark", "system"] = "system
     style.configure("TNotebook.Tab",
         background=colors["bg_primary"],
         foreground=colors["text_secondary"],
-        padding=(Spacing.lg, Spacing.md),
+        padding=(Spacing.s4, Spacing.s3),
         font=(family, fonts["body"]),
         borderwidth=0
     )

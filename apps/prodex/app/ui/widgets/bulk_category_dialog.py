@@ -35,7 +35,7 @@ class BulkCategoryDialog(BaseDialog):
 
         # Instructions
         ttk.Label(self.main, text=t("dialog_bulk_edit_instructions"),
-                  style="Secondary.TLabel", wraplength=450).pack(anchor=tk.W, pady=(0, Spacing.md))
+                  style="Secondary.TLabel", wraplength=450).pack(anchor=tk.W, pady=(0, Spacing.s3))
 
         # Same input widget as the single-project editor (autocomplete included)
         self.cat_input = CategoryInput(
@@ -45,19 +45,19 @@ class BulkCategoryDialog(BaseDialog):
             on_change=self._on_cat_change,
             checkable=True,
         )
-        self.cat_input.pack(fill=tk.X, pady=(0, Spacing.md))
+        self.cat_input.pack(fill=tk.X, pady=(0, Spacing.s3))
 
         # The categories shared by all selected projects start checked
         if self.common_categories:
             self.cat_input.set_categories(sorted(self.common_categories))
 
-        # Buttons
-        btn_frame = ttk.Frame(self.main)
-        btn_frame.pack(fill=tk.X, pady=(Spacing.lg, 0))
+        # Buttons (the footer is pinned - the body scrolls behind it)
+        btn_frame = ttk.Frame(self.footer)
+        btn_frame.pack(fill=tk.X, pady=(Spacing.s5, 0))
 
         ttk.Button(btn_frame, text=t("dialog_cancel"), command=self.cancel).pack(side=tk.RIGHT)
         ttk.Button(btn_frame, text=t("dialog_apply"), style="Accent.TButton",
-                   command=self._apply).pack(side=tk.RIGHT, padx=Spacing.sm)
+                   command=self._apply).pack(side=tk.RIGHT, padx=Spacing.s2)
 
     def _on_cat_change(self, cats: list[str]):
         pass  # categories live in cat_input

@@ -35,7 +35,23 @@ Prodex (Proyek Index) - Desktop application for project management with dynamic 
 - **Unmistakably Microsoft** - Signature experiences, personality
 
 ### Visual Language
-- **Spacing**: 4px base unit, logical grouping with proximity
+- **Spacing**: **Bootstrap 6 spacing utilities** - the scale is the SSoT in
+  `app/ui/theme.py` (`Spacing.s0` … `Spacing.s12`) and mirrors Bootstrap's
+  `$spacers` map (`$spacer = 1rem = 16px`): `s1`=4, `s2`=6, `s3`=8, `s4`=12,
+  `s5`=16, `s6`=20, `s7`=24, `s8`=28, `s9`=32, `s10`=36, `s11`=40, `s12`=48.
+  One scale for **padding, margin, gap and space** - `Spacing.s4` is the value
+  of `.p-4`, `.m-4`, `.gap-4` and `.space-y-4` alike. Never hardcode a pixel
+  value in a layout: take it from `Spacing`.
+  See: https://getbootstrap.com/docs/6.0/utilities/space/ · /padding/ ·
+  /margin/ · /gap/
+  - **Gap / space**: the grid gutters are `.g-4` (12px, half of it on each side
+    of a cell, no edge padding), the chips of a `FlowFrame` are `.gap-2` (6px,
+    rows included), the card body blocks are `.gap-2` (a subtitle reduces the
+    gap above it), the sidebar sections are `.space-y-3` (8px).
+  - **Padding**: a button is `.btn` (12px × 6px), a ghost/small button is
+    `.btn-sm` (8px × 4px), an entry is `.form-control` (12px × 6px), the
+    search entry is `.form-control-lg` (16px × 8px), a chip is 6px × 4px, a
+    card body is 16px × 12px, a dialog body is `.p-5` (16px).
 - **Typography**: System fonts (San Francisco / Segoe UI), clear hierarchy
 - **Color**: Follows **Bootstrap 6 color modes** token structure — `bg-body→1..4`
   elevation ramp, `fg-body→1..4` foreground ramp, semantic primary/success/danger/
@@ -46,18 +62,23 @@ Prodex (Proyek Index) - Desktop application for project management with dynamic 
   - **List view** = horizontal **card row** (`.card.card-row`): leading icon, card body
     (title / subtitle / badges), action group on the trailing edge
   - **Grid view** = **grid rows** (`.row.row-cols-N`): N equal-width columns per row.
-    Every card is pinned to a **3:4 ratio (height = 3, width = 4)** (`GRID_ASPECT_RATIO`,
+    Every card sits in a **3:4 cell (height = 3, width = 4)** (`GRID_ASPECT_RATIO`,
     `keep_aspect_ratio()`: the cell height is recomputed from its allocated width,
     `pack_propagate(False)` so the content cannot win, `sticky="new"` so a 1px
-    grid-rounding neighbour is not stretched out of ratio). The ratio is a hard
-    constraint - the card text has to fit inside it, which is what the
-    wrap/ellipsis is for.
+    grid-rounding neighbour is not stretched out of ratio). The ratio is the
+    **minimum** height, not a hard cap: a cell whose content needs more room
+    (a project with many category chips) grows, so nothing is ever clipped.
   - Cards have no fixed width: they fill the parent column (`.card` has no default width)
 - **Card text fitting**: `EllipsisLabel` (one line + `...`) for title and path,
   `WrapEllipsisLabel` (wrap, clamp to `DESCRIPTION_MAX_LINES` lines + `...`) for
   the description. Both re-fit on every `<Configure>` (a card's width is unknown
   at build time) and always expose the full text as a tooltip - HTML `title`
   semantics - so hovering a truncated line shows everything.
+  **Exceptions: category chips.** Categories are never clamped: every category
+  of the project gets a chip (they wrap onto a new row, and the grid cell grows
+  for them) - there is no "first 3 + +N" cap and no tooltip substitute. The
+  same value in the sidebar badges is grouped per key, so a chip row must not
+  hide what the project really has.
 - **Category colors**: consistent hashing per category key (MD5 → hue)
 - **Ghost buttons**: never set a ttk background to `"transparent"` - it is not a Tk
   color and clam silently collapses the button to a few pixels. Use the background
@@ -113,7 +134,7 @@ apps/prodex/
 │   │       ├── __init__.py
 │   │       ├── style_host.py  # Bridge ttkbootstrap's assets onto our ttk.Style
 │   │       └── checkbox.py    # ttkbootstrap checkbox indicator recipe
-│   └── tests/           # Test suite (395 tests)
+│   └── tests/           # Test suite (431 tests)
 │       ├── __init__.py
 │       ├── __main__.py  # Test runner
 │       ├── conftest.py  # Pytest fixtures
@@ -149,6 +170,33 @@ apps/prodex/
 - **Mainbar** (`app/ui/mainbar.py`) - project cards **only**. No view buttons, no
   content buttons, no heading. The scrollable frame (`Mainbar.canvas` window item) must
   follow the canvas width, otherwise cards collapse to their natural width.
+- **The scrollable frame follows its content** - `Mainbar._sync_canvas()` sets the size
+  of the canvas window item, the scrollregion and the scroll offset. Tk does **not**
+  shrink a canvas window item when its content gets shorter, so a stale size (and a
+  stale scroll offset) left the cards outside the viewport: the mainbar looked empty
+  after a search. The offset is read in pixels *before* the scrollregion changes and
+  is clamped to the new content. The empty state fills the viewport (the window item
+  gets the canvas height), because its content is *packed* - a placed child does not
+  count for the requested size, so the empty state would collapse to 1x1.
+- **Grid gutters** - the cards of a grid row are separated by the Bootstrap `.g-4`
+  gutter (12px): half of it on each side of the cell (`Spacing.s2`), so the row has
+  no edge padding (Bootstrap 6 rows use a native CSS gap). The list view separates
+  its cards with `.mb-4` (12px).
+- **Dialogs fit their content** - `BaseDialog._fit_to_content()` grows a dialog
+  when its content asks for more than the fixed height (the spacing between the
+  fields is part of the content, so a fixed height would cut it off). The
+  measurement needs a flushed layout (`update()`), because the idle callback can
+  run before the geometry manager has measured the children (the height of the
+  chip rows is only known when their `<Configure>` event was delivered).
+  The body of a dialog is a **scrollable canvas** and the buttons live in a
+  **pinned footer** (`BaseDialog.footer`), so a dialog that is taller than the
+  screen (a project with many category chips) still has reachable buttons: the
+  dialog stops at the screen height (`_max_height()`) and the body scrolls.
+  The height of the canvas window item is **not pinned** - Tk resizes it with
+  the content; a pinned height squeezes the content (the chips would collapse
+  into nothing). The width *is* pinned (the body follows the canvas width),
+  otherwise the badges of the category list get squeezed into a column of
+  nothing.
 - **Card selection** - every card carries a checkbox in its action group, left of the
   editor button. The checkbox is the *only* bulk-selection control (no Ctrl/Shift+Click):
   `Mainbar.selected_projects` holds the checked project ids, `Mainbar.focused_project`
@@ -200,7 +248,9 @@ apps/prodex/
 - Menu radio groups (theme / language / view mode / grid columns) must share a
   `StringVar`; passing only `command` leaves the entry without a selection indicator.
 - Category badges (sidebar values and card chips) live in a `FlowFrame` so they wrap
-  onto a new row instead of being clipped by a narrow column.
+  onto a new row instead of being clipped by a narrow column. A removed child
+  closes its gap: the flow binds `<Destroy>` of its children and lays out again
+  (a destroyed child leaves a hole otherwise, because the children are *placed*).
 - **ttk widgets are not `tk.Frame`/`tk.Widget` subclasses** in this Python: use
   `widget.winfo_class()` (or the ttk class itself) when filtering widgets. An
   `isinstance(w, tk.Frame)` check silently returns False and turns a test into a
@@ -267,7 +317,7 @@ cd /home/anoop/topkit/apps/prodex
 source venv/bin/activate
 python main.py
 
-# Run tests (395 tests)
+# Run tests (431 tests)
 python -m app.tests              # All tests
 python -m app.tests.test_database
 python -m app.tests.test_color

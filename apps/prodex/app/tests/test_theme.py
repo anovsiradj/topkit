@@ -17,22 +17,46 @@ from app.ui.theme import (
 
 
 class TestSpacing(unittest.TestCase):
-    """Test spacing system."""
+    """The spacing scale is Bootstrap 6's ``$spacers`` map.
 
-    def test_base_unit(self):
-        self.assertEqual(Spacing.xs, 2)
-        self.assertEqual(Spacing.sm, 4)
-        self.assertEqual(Spacing.md, 8)
-        self.assertEqual(Spacing.lg, 12)
-        self.assertEqual(Spacing.xl, 16)
-        self.assertEqual(Spacing.xxl, 24)
-        self.assertEqual(Spacing.xxxl, 32)
+    ``$spacer`` is ``1rem`` (16px) and the utilities run from ``0`` to
+    ``12`` - ``.p-1`` = 0.25rem, ``.p-2`` = 0.375rem, ``.p-3`` = 0.5rem,
+    ``.p-4`` = 0.75rem, ``.p-5`` = 1rem ... ``.p-12`` = 3rem.
+    See: https://getbootstrap.com/docs/6.0/utilities/space/
+    """
 
-    def test_4px_base(self):
-        # All spacing should be multiples of 4 (except xs which is 2)
-        for attr in ['sm', 'md', 'lg', 'xl', 'xxl', 'xxxl']:
-            val = getattr(Spacing, attr)
-            self.assertEqual(val % 4, 0)
+    # Bootstrap 6: $spacer = 1rem = 16px
+    BOOTSTRAP_SCALE = {
+        0: 0,     # 0
+        1: 4,     # 0.25rem
+        2: 6,     # 0.375rem
+        3: 8,     # 0.5rem
+        4: 12,    # 0.75rem
+        5: 16,    # 1rem
+        6: 20,    # 1.25rem
+        7: 24,    # 1.5rem
+        8: 28,    # 1.75rem
+        9: 32,    # 2rem
+        10: 36,   # 2.25rem
+        11: 40,   # 2.5rem
+        12: 48,   # 3rem
+    }
+
+    def test_the_scale_matches_bootstrap(self):
+        for step, px in self.BOOTSTRAP_SCALE.items():
+            self.assertEqual(getattr(Spacing, f"s{step}"), px,
+                             f"Spacing.s{step} is not the Bootstrap value")
+
+    def test_the_scale_is_complete(self):
+        """Every Bootstrap step exists - no gap in the scale."""
+        for step in range(13):
+            self.assertTrue(hasattr(Spacing, f"s{step}"))
+
+    def test_the_scale_grows(self):
+        """The steps are strictly increasing - a bigger step is never smaller."""
+        values = [getattr(Spacing, f"s{step}") for step in range(13)]
+        self.assertEqual(values, sorted(values))
+        self.assertEqual(len(set(values)), len(values))
 
 
 class TestTypography(unittest.TestCase):
